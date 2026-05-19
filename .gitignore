@@ -1,0 +1,14 @@
+node_modules
+dist
+.DS_Store
+*.local
+.vscode
+
+# Variables de entorno con secrets (Supabase, etc.) — nunca commitear
+.env
+.env.local
+.env.*.local
+
+# Backups de datos de José (pueden contener info de clientes)
+jf-backup*.json
+
