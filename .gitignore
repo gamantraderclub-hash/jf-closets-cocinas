@@ -12,3 +12,6 @@ dist
 # Backups de datos de José (pueden contener info de clientes)
 jf-backup*.json
 
+# Skills locales del agente (instalables con `npx skills add ...`)
+.agents/
+
