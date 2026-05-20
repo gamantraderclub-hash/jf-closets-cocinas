@@ -24,6 +24,7 @@ import { useAgenda } from './lib/useAgenda';
 import { usePresupuestos } from './lib/usePresupuestos';
 import { Capacitor } from '@capacitor/core';
 import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { useIsMobile } from './lib/useIsMobile';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -117,6 +118,11 @@ function useLocalStorage(key, defaultValue) {
 export default function JFClosetCocinas() {
   const [activeModule, setActiveModule] = useLocalStorage('jf_active', 'dashboard');
   const [sidebarOpen, setSidebarOpen] = useLocalStorage('jf_sidebar', true);
+  const isMobile = useIsMobile();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  // En celular el sidebar es un drawer SIEMPRE expandido (con labels); en
+  // escritorio respeta el colapsado/expandido del usuario.
+  const sbExpanded = isMobile ? true : sidebarOpen;
   const [darkMode, setDarkMode] = useLocalStorage('jf_dark', false);
   const [notif, setNotif] = useState(null);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -361,21 +367,26 @@ export default function JFClosetCocinas() {
 
       {/* SIDEBAR */}
       <aside style={{
-        width: sidebarOpen ? 248 : 72,
+        width: sbExpanded ? 248 : 72,
         background: t.sidebar, color: t.sidebarText,
-        transition: 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+        transition: 'transform 0.25s ease, width 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
         display: 'flex', flexDirection: 'column',
         borderRight: `1px solid ${t.border}`, flexShrink: 0,
-        overflow: 'hidden'
+        overflow: 'hidden',
+        ...(isMobile ? {
+          position: 'fixed', top: 0, left: 0, height: '100%', zIndex: 60, width: 264,
+          transform: mobileNavOpen ? 'translateX(0)' : 'translateX(-100%)',
+          boxShadow: mobileNavOpen ? '0 0 40px rgba(0,0,0,0.5)' : 'none',
+        } : {}),
       }}>
         {/* LOGO */}
         <div style={{
-          padding: sidebarOpen ? '18px 14px' : '20px 0',
+          padding: sbExpanded ? '18px 14px' : '20px 0',
           borderBottom: `1px solid ${t.sidebarBorder}`,
           display: 'flex', alignItems: 'center',
-          justifyContent: sidebarOpen ? 'flex-start' : 'center'
+          justifyContent: sbExpanded ? 'flex-start' : 'center'
         }}>
-          {sidebarOpen ? (
+          {sbExpanded ? (
             <div style={{
               background: '#fafaf9', borderRadius: 12, padding: '10px 14px',
               display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%',
@@ -399,7 +410,7 @@ export default function JFClosetCocinas() {
         <nav style={{ flex: 1, padding: '14px 10px', overflowY: 'auto' }}>
           {['principal', 'gestion', 'operativa', 'tecnica'].map((grupo, gi) => (
             <div key={grupo}>
-              {sidebarOpen && (
+              {sbExpanded && (
                 <p style={{
                   fontSize: 9.5, fontWeight: 700, color: '#57534e',
                   textTransform: 'uppercase', letterSpacing: 1.4,
@@ -411,15 +422,15 @@ export default function JFClosetCocinas() {
                   grupo === 'operativa' ? 'Operativa' : 'Técnica'
                 }</p>
               )}
-              {!sidebarOpen && gi > 0 && <div style={{ height: 1, background: t.sidebarBorder, margin: '14px 12px' }} />}
+              {!sbExpanded && gi > 0 && <div style={{ height: 1, background: t.sidebarBorder, margin: '14px 12px' }} />}
               {navItemsVisibles.filter(i => i.group === grupo).map(item => {
                 const Icon = item.icon;
                 const isActive = activeModule === item.id;
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setActiveModule(item.id)}
-                    title={!sidebarOpen ? item.label : ''}
+                    onClick={() => { setActiveModule(item.id); if (isMobile) setMobileNavOpen(false); }}
+                    title={!sbExpanded ? item.label : ''}
                     style={{
                       width: '100%',
                       display: 'flex', alignItems: 'center', gap: 11,
@@ -446,7 +457,7 @@ export default function JFClosetCocinas() {
                       if (!isActive) e.currentTarget.style.background = item.highlight ? 'rgba(217,119,6,0.12)' : 'transparent';
                     }}>
                     <Icon size={17} style={{ flexShrink: 0 }} />
-                    {sidebarOpen && (
+                    {sbExpanded && (
                       <span style={{ whiteSpace: 'nowrap', flex: 1 }}>
                         {item.label}
                         {item.highlight && !isActive && (
@@ -469,8 +480,8 @@ export default function JFClosetCocinas() {
           {profile && (
             <div style={{
               display: 'flex', alignItems: 'center', gap: 10,
-              padding: sidebarOpen ? '6px 8px 10px' : '6px 0 10px',
-              justifyContent: sidebarOpen ? 'flex-start' : 'center',
+              padding: sbExpanded ? '6px 8px 10px' : '6px 0 10px',
+              justifyContent: sbExpanded ? 'flex-start' : 'center',
               borderBottom: `1px solid ${t.sidebarBorder}`, marginBottom: 4
             }}>
               <div style={{
@@ -479,7 +490,7 @@ export default function JFClosetCocinas() {
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontWeight: 800, color: '#1c1917', fontSize: 12
               }}>{(profile.nombre || '?').charAt(0).toUpperCase()}</div>
-              {sidebarOpen && (
+              {sbExpanded && (
                 <div style={{ overflow: 'hidden' }}>
                   <p style={{ fontSize: 12.5, fontWeight: 700, color: t.sidebarTextStrong, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{profile.nombre}</p>
                   <p style={{ fontSize: 10.5, color: '#78716c' }}>{ETIQUETA_ROL[profile.role] || profile.role}</p>
@@ -491,25 +502,34 @@ export default function JFClosetCocinas() {
             title={darkMode ? 'Modo claro' : 'Modo oscuro'}
             style={{ ...sideBtnStyle(t), color: t.sidebarText }}>
             {darkMode ? <Sun size={16} /> : <Moon size={16} />}
-            {sidebarOpen && <span>{darkMode ? 'Modo claro' : 'Modo oscuro'}</span>}
+            {sbExpanded && <span>{darkMode ? 'Modo claro' : 'Modo oscuro'}</span>}
           </button>
           <button onClick={exportarBackup} title="Backup"
             style={{ ...sideBtnStyle(t), color: t.sidebarText }}>
             <Database size={16} />
-            {sidebarOpen && <span>Respaldo</span>}
+            {sbExpanded && <span>Respaldo</span>}
           </button>
-          <button onClick={() => setSidebarOpen(!sidebarOpen)}
-            style={{ ...sideBtnStyle(t), color: t.sidebarText }}>
-            <ChevronRight size={16} style={{ transform: sidebarOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
-            {sidebarOpen && <span>Colapsar</span>}
-          </button>
+          {!isMobile && (
+            <button onClick={() => setSidebarOpen(!sidebarOpen)}
+              style={{ ...sideBtnStyle(t), color: t.sidebarText }}>
+              <ChevronRight size={16} style={{ transform: sidebarOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+              {sbExpanded && <span>Colapsar</span>}
+            </button>
+          )}
           <button onClick={signOut} title="Cerrar sesión"
             style={{ ...sideBtnStyle(t), color: '#fca5a5' }}>
             <LogOut size={16} />
-            {sidebarOpen && <span>Cerrar sesión</span>}
+            {sbExpanded && <span>Cerrar sesión</span>}
           </button>
         </div>
       </aside>
+
+      {/* Backdrop del drawer en móvil */}
+      {isMobile && mobileNavOpen && (
+        <div onClick={() => setMobileNavOpen(false)} style={{
+          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 55,
+        }} />
+      )}
 
       {/* MAIN */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: t.bg }}>
@@ -518,14 +538,23 @@ export default function JFClosetCocinas() {
           height: 64, background: t.surface,
           borderBottom: `1px solid ${t.border}`,
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '0 24px', flexShrink: 0, gap: 16
+          padding: isMobile ? '0 12px' : '0 24px', flexShrink: 0, gap: 16
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 16, flex: 1, minWidth: 0 }}>
+            {isMobile && (
+              <button onClick={() => setMobileNavOpen(true)} aria-label="Menú" style={{
+                background: 'transparent', border: `1px solid ${t.border}`, borderRadius: 10,
+                padding: 8, cursor: 'pointer', color: t.text, flexShrink: 0,
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center'
+              }}>
+                <Menu size={18} />
+              </button>
+            )}
             <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: t.text, whiteSpace: 'nowrap' }}>
               {navItems.find(n => n.id === activeModule)?.label}
             </h2>
 
-            <div style={{ position: 'relative', maxWidth: 360, flex: 1 }}>
+            <div style={{ position: 'relative', maxWidth: 360, flex: 1, display: isMobile ? 'none' : 'block' }}>
               <Search size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: t.textMuted }} />
               <input
                 type="text"
@@ -603,7 +632,7 @@ export default function JFClosetCocinas() {
           </div>
         </header>
 
-        <main style={{ flex: 1, overflowY: 'auto', padding: 24, background: t.bg }}>
+        <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? 12 : 24, background: t.bg }}>
           {activeModule === 'dashboard' && <Dashboard t={t} proyectos={proyectos} tareas={tareas} inventario={inventario} citas={citas} alertas={alertas} setActiveModule={setActiveModule} />}
           {activeModule === 'proyectos' && <Proyectos t={t} proyectos={proyectos} loading={proyectosLoading} crearProyecto={crearProyecto} actualizarProyecto={actualizarProyecto} eliminarProyecto={eliminarProyecto} showNotif={showNotif} />}
           {activeModule === 'contratos' && <Contratos t={t} proyectos={proyectos} showNotif={showNotif} />}
@@ -1396,6 +1425,7 @@ const iconBtnStyle = (color, hoverBg) => ({
 // DESPIECE
 // ============================================================
 function Despiece({ t, proyectos, showNotif }) {
+  const isMobile = useIsMobile();
   const [proyectoId, setProyectoId] = useState(proyectos[0]?.id || '');
   const [largo, setLargo] = useState(120);
   const [ancho, setAncho] = useState(60);
@@ -1491,7 +1521,7 @@ function Despiece({ t, proyectos, showNotif }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '320px 1fr', gap: 20 }}>
         <Card t={t}>
           <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 16px', color: t.text }}>Parámetros del mueble</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -1541,7 +1571,7 @@ function Despiece({ t, proyectos, showNotif }) {
           </Card>
 
           {piezas.length > 0 && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 14 }}>
               <KPICard t={t} label="Área total" value={`${totalArea.toFixed(2)} m²`} icon={Layers} accent="stone" />
               <KPICard t={t} label="Tableros necesarios" value={tableros} icon={Package} accent="amber" />
               <KPICard t={t} label="Merma estimada" value="~12%" icon={TrendingDown} accent="rose" />
@@ -1599,6 +1629,7 @@ function NumField({ t, label, value, onChange }) {
 // DISEÑO 3D
 // ============================================================
 function Diseno3D({ t, proyectos, showNotif }) {
+  const isMobile = useIsMobile();
   const [foto, setFoto] = useState(null);
   const [color, setColor] = useState('#92400e');
   const [estilo, setEstilo] = useState('Moderno');
@@ -1735,7 +1766,7 @@ function Diseno3D({ t, proyectos, showNotif }) {
   }, [color, propuesta, tipo, t]);
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 20 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '320px 1fr', gap: 20 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <Card t={t}>
           <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 14px', color: t.text, display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1771,7 +1802,7 @@ function Diseno3D({ t, proyectos, showNotif }) {
             </div>
             <div>
               <label style={labelStyle(t)}>Tipo</label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 6 }}>
                 {['Closet', 'Cocina', 'Mueble TV'].map(tt => (
                   <button key={tt} onClick={() => setTipo(tt)} style={chipStyle(t, tipo === tt)}>{tt}</button>
                 ))}
@@ -1823,7 +1854,7 @@ function Diseno3D({ t, proyectos, showNotif }) {
                 <p style={{ fontSize: 13, color: '#44403c', margin: '6px 0 0', lineHeight: 1.5 }}>{propuesta.descripcion}</p>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, paddingTop: 14, borderTop: '1px solid #fde68a' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 14, paddingTop: 14, borderTop: '1px solid #fde68a' }}>
               <div>
                 <p style={{ fontSize: 10, color: '#92400e', textTransform: 'uppercase', fontWeight: 700, margin: 0 }}>Materiales</p>
                 <p style={{ fontSize: 12, fontWeight: 600, margin: '4px 0 0', color: '#1c1917' }}>{propuesta.materiales.slice(0, 2).join(', ')}</p>
@@ -1868,6 +1899,7 @@ function shade(color, percent) {
 // TAREAS
 // ============================================================
 function Tareas({ t, tareas, loading, crearTarea, actualizarTarea, eliminarTarea, proyectos, empleados, showNotif }) {
+  const isMobile = useIsMobile();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const { confirm, ConfirmDialog } = useConfirm();
@@ -1935,7 +1967,7 @@ function Tareas({ t, tareas, loading, crearTarea, actualizarTarea, eliminarTarea
         <Btn variant="primary" icon={Plus} onClick={() => { setEditing(null); setShowModal(true); }}>Nueva tarea</Btn>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 14 }}>
         {cols.map(col => (
           <Card t={t} padding={16} key={col.id} style={{ borderTop: `3px solid ${col.color}` }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
@@ -2026,6 +2058,7 @@ const smallBtn = (t) => ({
 // AGENDA
 // ============================================================
 function Agenda({ t, citas, loading, crearCita, actualizarCita, eliminarCita, proyectos, showNotif }) {
+  const isMobile = useIsMobile();
   const [mes, setMes] = useState(new Date().getMonth());
   const [ano, setAno] = useState(new Date().getFullYear());
   const [showModal, setShowModal] = useState(false);
@@ -2080,7 +2113,7 @@ function Agenda({ t, citas, loading, crearCita, actualizarCita, eliminarCita, pr
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: 20 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 320px', gap: 20 }}>
       <ConfirmDialog t={t} />
 
       <Card t={t}>
@@ -2177,6 +2210,7 @@ function Agenda({ t, citas, loading, crearCita, actualizarCita, eliminarCita, pr
 // PRESUPUESTO (corregido y con vincular a proyecto)
 // ============================================================
 function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, loading, guardarPartidas, guardarMargen, verUtilidad, showNotif }) {
+  const isMobile = useIsMobile();
   const [seleccionado, setSeleccionado] = useState(proyectos[0]?.id);
   const [showPartidaModal, setShowPartidaModal] = useState(false);
   const [editingPartida, setEditingPartida] = useState(null);
@@ -2275,7 +2309,7 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, loading, 
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '280px 1fr', gap: 20 }}>
         <Card t={t}>
           <h3 style={{ fontSize: 13, fontWeight: 700, margin: '0 0 12px', color: t.text }}>Proyectos</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 600, overflowY: 'auto' }}>
