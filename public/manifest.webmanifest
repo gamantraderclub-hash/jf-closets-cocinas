@@ -1,0 +1,16 @@
+{
+  "name": "JF Clósets y Cocinas",
+  "short_name": "JF Clósets",
+  "description": "Sistema de gestión de JF Clósets y Cocinas — Pereira",
+  "lang": "es-CO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1c1917",
+  "theme_color": "#1c1917",
+  "icons": [
+    { "src": "/jf-icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/jf-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
