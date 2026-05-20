@@ -118,3 +118,13 @@ El schema se aplicó por primera vez en `gggyklmjtantpoocsnce` vía MCP (ver ite
 - **Severidad:** baja (doc), pero confunde
 - **Detalle:** `PLAN-CLAUDE-CODE.md` quedó viejo respecto a la decisión de usar DeepSeek: Fase 0 paso 10 dice `ANTHROPIC_API_KEY`, Fase 5 dice `edge-function-claude.ts` y "llamada directa a api.anthropic.com". El archivo real (`edge-function-deepseek.ts`) ya usa DeepSeek correctamente y el secret es `DEEPSEEK_API_KEY`.
 - **Fix:** actualizar el plan (Fase 0 paso 10 → `DEEPSEEK_API_KEY`; Fase 5 → `edge-function-deepseek.ts`, `supabase.com` secrets, sin api.anthropic.com). Doc-only, se puede hacer cuando reescribamos el README en Fase 6.
+
+---
+
+## Fase 3 — decisión: arranque limpio (sin import) — 2026-05-20
+
+Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hotel Marina, etc.), no datos reales. Decisión: **NO se importa nada** — la DB de Supabase arranca limpia y José carga sus datos reales en el sistema nuevo. El método de import elegido (vía MCP, sin service-role key) queda anotado por si en el futuro hay que migrar datos reales.
+
+### 16. Quitar las constantes de data demo en Fase 4
+- **Detalle:** `App.jsx` siembra `PROYECTOS_INICIAL`, `TAREAS_INICIAL`, `INVENTARIO_INICIAL`, `EMPLEADOS_INICIAL`, `CITAS_INICIAL`, `PRESUPUESTOS_INICIAL` como defaults de `useLocalStorage`. Al migrar cada módulo a Supabase hay que reemplazar esos defaults por estado vacío (`[]`) para que la app muestre el vacío real de Supabase y no datos falsos.
+- **Cuándo:** durante la migración de cada módulo en Fase 4 (no antes, para no romper la app mientras tanto).
