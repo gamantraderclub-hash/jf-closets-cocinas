@@ -176,7 +176,7 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 
 ### 24. Pendientes de Fase 5
 - **SECRET (acción de Jordy):** setear `DEEPSEEK_API_KEY` en Supabase (Dashboard → Edge Functions → Secrets, o `supabase secrets set`). Sin esto la función da 500.
-- **Chat sin migrar a `chats_ia`:** el historial sigue en `localStorage['jf_chat']` (no sincroniza entre dispositivos). Migrar a la tabla `chats_ia` (por usuario) es el paso que falta. Es additivo; no bloquea el uso del asistente.
+- **Chat migrado a `chats_ia`** ✅ (2026-05-20): el historial vive en la tabla `chats_ia` (una fila por usuario, RLS `chats_ia_own`), vía `lib/useChatIA.js`. Sincroniza entre dispositivos. La fila se crea en el primer guardado. Validado por API como José.
 - **Formato de mensajes:** se envía el saludo inicial (rol assistant) como primer mensaje a DeepSeek. Funciona, pero si DeepSeek rechaza un assistant inicial, filtrarlo antes de enviar.
 
 ---

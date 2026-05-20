@@ -18,6 +18,7 @@ import { supabase } from './lib/supabase';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import { useChatIA } from './lib/useChatIA';
 
 // ============================================================
 // UTILIDADES (compartidas)
@@ -1255,12 +1256,12 @@ const SUGERENCIAS = [
 ];
 
 export function AsistenteIA({ t, showNotif }) {
-  const [mensajes, setMensajes] = useLocal('jf_chat', [
-    {
-      rol: 'asistente',
-      texto: '¡Hola José Ferney! 👋\n\nSoy tu asistente personal de ventas y marketing. Trabajo 24/7 para ayudarte a:\n\n🎯 Cerrar más ventas\n💬 Crear guiones de WhatsApp profesionales\n📈 Conseguir más clientes en Pereira\n💡 Ideas de marketing diarias\n📲 Posts para redes sociales\n\n*Haz clic en cualquier acción rápida del panel izquierdo o escríbeme tu pregunta.*'
-    }
-  ]);
+  const SALUDO = {
+    rol: 'asistente',
+    texto: '¡Hola José Ferney! 👋\n\nSoy tu asistente personal de ventas y marketing. Trabajo 24/7 para ayudarte a:\n\n🎯 Cerrar más ventas\n💬 Crear guiones de WhatsApp profesionales\n📈 Conseguir más clientes en Pereira\n💡 Ideas de marketing diarias\n📲 Posts para redes sociales\n\n*Haz clic en cualquier acción rápida del panel izquierdo o escríbeme tu pregunta.*',
+  };
+  // Historial en Supabase (chats_ia), por usuario, sincroniza entre dispositivos.
+  const { mensajes, setMensajes, guardarChat } = useChatIA(SALUDO);
   const [input, setInput] = useState('');
   const [cargando, setCargando] = useState(false);
   const [uso, setUso] = useState(null); // contador del día (del _meta de la Edge Function)
@@ -1311,12 +1312,12 @@ export function AsistenteIA({ t, showNotif }) {
     setMensajes(nuevos);
     setCargando(true);
 
+    let respuesta;
     try {
-      const { texto: respuesta, meta } = await llamarIA(nuevos);
-      if (meta) setUso(meta);
-      setMensajes(prev => [...prev, { rol: 'asistente', texto: respuesta }]);
+      const r = await llamarIA(nuevos);
+      respuesta = r.texto;
+      if (r.meta) setUso(r.meta);
     } catch (e) {
-      let respuesta;
       if (e.offline) {
         // Sin señal: usar plantilla pre-armada si la hay
         respuesta = (plantillaKey && PLANTILLAS_OFFLINE[plantillaKey])
@@ -1327,8 +1328,11 @@ export function AsistenteIA({ t, showNotif }) {
       } else {
         respuesta = `⚠️ *Error:* ${e.message}\n\nIntentá de nuevo o usá una acción rápida del panel.`;
       }
-      setMensajes(prev => [...prev, { rol: 'asistente', texto: respuesta }]);
     }
+
+    const finales = [...nuevos, { rol: 'asistente', texto: respuesta }];
+    setMensajes(finales);
+    guardarChat(finales).catch(() => {}); // persistir en chats_ia (no bloqueante)
     setCargando(false);
   };
 
@@ -1344,10 +1348,9 @@ export function AsistenteIA({ t, showNotif }) {
 
   const limpiar = () => {
     if (confirm('¿Borrar todo el historial del chat?')) {
-      setMensajes([{
-        rol: 'asistente',
-        texto: '¡Chat reiniciado! ¿En qué te ayudo, José Ferney?'
-      }]);
+      const reset = [{ rol: 'asistente', texto: '¡Chat reiniciado! ¿En qué te ayudo, José Ferney?' }];
+      setMensajes(reset);
+      guardarChat(reset).catch(() => {});
     }
   };
 
