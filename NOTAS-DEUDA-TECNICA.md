@@ -197,11 +197,11 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 
 ## Responsive móvil + módulo de Usuarios — 2026-05-20
 
-### 26. Módulo Usuarios (admin) — onboarding del equipo
-- Se agregó `src/components/Usuarios.jsx` (módulo admin-only en `MODULOS_SOLO_ADMIN`): José genera **códigos de invitación** (con rol), ve los usuarios registrados y les cambia el **rol** o el **activo**. Resuelve el hueco de que no había forma de invitar/aprobar empleados sin SQL manual.
-- Las RLS (`profiles_admin_all`, `invitations_admin` = `is_admin()`) permiten estas operaciones desde el cliente con la sesión de José. Validado por API.
-- El empleado canjea el código en LoginScreen → "Tengo un código" (RPC `redeem_invitation` ya existente).
-- **Caveat:** un admin podría cambiar el rol del owner o desactivarse a sí mismo (no hay guardas). Para 6 usuarios internos es aceptable; si molesta, agregar validación.
+### 26. Módulo Usuarios (admin) — el admin CREA las cuentas (no hay auto-registro)
+- **Bug encontrado:** el auto-registro (signUp) fallaba. Primero por `handle_new_user` sin `search_path` ("Database error saving new user", deuda #10 — arreglado: todas las funciones SECURITY DEFINER ahora tienen `set search_path = public, pg_temp` y nombres calificados). Después porque **GoTrue valida/confirma el email** y rechaza los emails sintéticos (`@jfclosets.app` → "email_address_invalid"); gmail pasa pero pide confirmación. O sea: el auto-registro con email sintético NO es viable.
+- **Solución:** RPC `admin_crear_usuario(p_email, p_password, p_nombre, p_role)` (SECURITY DEFINER, gateado por `is_admin()`) que crea la cuenta directo (auth.users + identity + profile), como se creó José por SQL. Sin validación/confirmación de email.
+- `src/components/Usuarios.jsx` (admin-only): José crea usuarios con **nombre + contraseña + rol** y los comparte por WhatsApp; lista usuarios y cambia rol/activo. LoginScreen se simplificó a solo usuario+contraseña (se quitaron "crear cuenta" y "código de invitación", inservibles). La tabla `invitations` y `redeem_invitation` quedan sin uso.
+- **Caveat:** un admin podría cambiar el rol del owner o desactivarse a sí mismo (sin guardas). Aceptable para 6 usuarios; agregar validación si molesta.
 
 ### 27. Responsive móvil (hook useIsMobile)
 - `src/lib/useIsMobile.js` (estilos inline no se pueden sobreescribir con media queries CSS, así que se decide en JS por ancho <768px).
