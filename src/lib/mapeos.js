@@ -162,3 +162,36 @@ export function tareaToDB(ui) {
   if (ui.fecha !== undefined) out.fecha_limite = ui.fecha || null;
   return out;
 }
+
+// -------- AGENDA (eventos_agenda) --------
+// La UI separa fecha (YYYY-MM-DD) y hora (HH:MM); el schema usa un solo
+// timestamp `fecha_inicio`. Combinamos al escribir y separamos al leer.
+// El cliente se resuelve en el hook; `titulo` (NOT NULL) se sintetiza.
+export function agendaFromDB(row) {
+  const fi = row.fecha_inicio || '';
+  return {
+    id: row.id,
+    cliente: row.cliente?.nombre || '',
+    cliente_id: row.cliente_id || null,
+    tipo: row.tipo || '',
+    fecha: fi.slice(0, 10),
+    hora: fi.slice(11, 16),
+    proyecto: row.proyecto_id || '',
+    notas: row.descripcion || '',
+  };
+}
+
+export function agendaCamposToDB(ui) {
+  const out = {};
+  if (ui.tipo !== undefined) out.tipo = ui.tipo;
+  if (ui.notas !== undefined) out.descripcion = ui.notas;
+  if (ui.proyecto !== undefined) out.proyecto_id = ui.proyecto || null;
+  if (ui.fecha !== undefined) {
+    out.fecha_inicio = ui.fecha ? `${ui.fecha}T${ui.hora || '00:00'}:00` : null;
+  }
+  // titulo NOT NULL: sintetizar de tipo + cliente (la UI no tiene campo titulo)
+  if (ui.tipo !== undefined || ui.cliente !== undefined) {
+    out.titulo = [ui.tipo, ui.cliente].filter(Boolean).join(' - ') || 'Cita';
+  }
+  return out;
+}

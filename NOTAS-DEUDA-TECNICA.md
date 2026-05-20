@@ -150,3 +150,8 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - Se agregó la columna `tareas.asignado_nombre` porque la app asigna tareas a EMPLEADOS por nombre (dropdown de empleados), no a usuarios con login. `asignado_a` (FK a profiles) queda NULL.
 - `proyecto` en tareas ahora es el uuid del proyecto (se sacó el `toNum` que lo rompía); estado UI `pendiente/progreso/terminado` ↔ enum `pendiente/en_progreso/completada`.
 - **Fix futuro:** si los empleados llegan a tener cuenta (profiles), enlazar `asignado_a` y derivar el nombre del profile.
+
+### 21. Agenda: fecha+hora combinadas en `fecha_inicio` (sin zona horaria real)
+- Al migrar Agenda: cliente por dedup (mismo `resolverCliente` que Proyectos, extraído a `lib/clientes.js`), `proyecto` = uuid, `notas`↔`descripcion`, `titulo` (NOT NULL) sintetizado de tipo+cliente.
+- `fecha` (YYYY-MM-DD) + `hora` (HH:MM) de la UI se combinan en `fecha_inicio` (timestamptz) y se separan al leer por slice de string. Se tratan como "hora de pared" (sin matemática de zona horaria); round-trips bien porque lectura y escritura usan la misma convención naive.
+- **Fix futuro:** si se usan recordatorios reales basados en el instante, revisar zona horaria (Colombia UTC-5). `fecha_fin` no se usa (la UI solo maneja hora de inicio).

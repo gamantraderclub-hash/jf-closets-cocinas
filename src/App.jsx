@@ -20,6 +20,7 @@ import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
 import { useTablaSupabase } from './lib/useTablaSupabase';
 import { invFromDB, invToDB, empFromDB, empToDB, tareaFromDB, tareaToDB } from './lib/mapeos';
 import { useProyectos } from './lib/useProyectos';
+import { useAgenda } from './lib/useAgenda';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -101,11 +102,8 @@ function useLocalStorage(key, defaultValue) {
 // EMPLEADOS_INICIAL eliminado: empleados ahora vive en Supabase (tabla
 // `empleados`) vía useTablaSupabase. Ver NOTAS-DEUDA-TECNICA #16.
 
-const CITAS_INICIAL = [
-  { id: 1, cliente: 'Familia Mendoza', tipo: 'Visita técnica', fecha: '2026-05-02', hora: '10:00', proyecto: 1, notas: 'Medir cocina principal' },
-  { id: 2, cliente: 'Carlos Vargas', tipo: 'Presentación diseño', fecha: '2026-05-03', hora: '16:30', proyecto: 2, notas: 'Llevar muestras de melamina' },
-  { id: 3, cliente: 'Hotel Marina', tipo: 'Entrega parcial', fecha: '2026-05-08', hora: '09:00', proyecto: 3, notas: 'Habitaciones 1-6' },
-];
+// CITAS_INICIAL eliminado: agenda ahora vive en Supabase (tabla
+// `eventos_agenda`) vía useAgenda. Ver NOTAS-DEUDA-TECNICA #16.
 
 const PRESUPUESTOS_INICIAL = [
   {
@@ -189,7 +187,16 @@ export default function JFClosetCocinas() {
     mapToDB: empToDB,
     orderBy: 'nombre',
   });
-  const [citas, setCitas] = useLocalStorage('jf_citas_v3', CITAS_INICIAL);
+  // AGENDA migrada a Supabase (con caché offline). `citas` sigue siendo array
+  // shape UI (cliente/fecha/hora/proyecto/notas) para Dashboard y el calendario.
+  const {
+    rows: citas,
+    loading: citasLoading,
+    crear: crearCita,
+    actualizar: actualizarCita,
+    eliminar: eliminarCita,
+    importar: importarCitas,
+  } = useAgenda();
   const [presupuestos, setPresupuestos] = useLocalStorage('jf_presupuestos_v3', PRESUPUESTOS_INICIAL);
 
   const showNotif = (msg, tipo = 'success') => {
@@ -244,7 +251,7 @@ export default function JFClosetCocinas() {
         if (data.tareas) importarTareas(data.tareas).catch(() => showNotif('No se pudo importar tareas', 'error'));
         if (data.inventario) importarInventario(data.inventario).catch(() => showNotif('No se pudo importar inventario', 'error'));
         if (data.empleados) importarEmpleados(data.empleados).catch(() => showNotif('No se pudo importar empleados', 'error'));
-        if (data.citas) setCitas(data.citas);
+        if (data.citas) importarCitas(data.citas).catch(() => showNotif('No se pudo importar citas', 'error'));
         if (data.presupuestos) setPresupuestos(data.presupuestos);
         showNotif('Backup restaurado');
       } catch {
@@ -604,7 +611,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'despiece' && <Despiece t={t} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'diseno3d' && <Diseno3D t={t} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'tareas' && <Tareas t={t} tareas={tareas} loading={tareasLoading} crearTarea={crearTarea} actualizarTarea={actualizarTarea} eliminarTarea={eliminarTarea} proyectos={proyectos} empleados={empleados} showNotif={showNotif} />}
-          {activeModule === 'agenda' && <Agenda t={t} citas={citas} setCitas={setCitas} proyectos={proyectos} showNotif={showNotif} />}
+          {activeModule === 'agenda' && <Agenda t={t} citas={citas} loading={citasLoading} crearCita={crearCita} actualizarCita={actualizarCita} eliminarCita={eliminarCita} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} actualizarProyecto={actualizarProyecto} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
           {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
           {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} loading={empleadosLoading} crearEmpleado={crearEmpleado} actualizarEmpleado={actualizarEmpleado} eliminarEmpleado={eliminarEmpleado} proyectos={proyectos} showNotif={showNotif} />}
@@ -1999,7 +2006,7 @@ const smallBtn = (t) => ({
 // ============================================================
 // AGENDA
 // ============================================================
-function Agenda({ t, citas, setCitas, proyectos, showNotif }) {
+function Agenda({ t, citas, loading, crearCita, actualizarCita, eliminarCita, proyectos, showNotif }) {
   const [mes, setMes] = useState(new Date().getMonth());
   const [ano, setAno] = useState(new Date().getFullYear());
   const [showModal, setShowModal] = useState(false);
@@ -2016,22 +2023,35 @@ function Agenda({ t, citas, setCitas, proyectos, showNotif }) {
     return citas.filter(c => c.fecha === fecha);
   };
 
-  const handleSave = (data) => {
-    const cleaned = { ...data, proyecto: toNum(data.proyecto) };
-    if (editing) {
-      setCitas(citas.map(c => c.id === editing.id ? { ...editing, ...cleaned } : c));
-      showNotif('Cita actualizada');
-    } else {
-      setCitas([...citas, { id: uid(), ...cleaned }]);
-      showNotif('Cita creada');
+  const handleSave = async (data) => {
+    const cleaned = {
+      cliente: data.cliente, tipo: data.tipo, fecha: data.fecha,
+      hora: data.hora, proyecto: data.proyecto || null, notas: data.notas,
+    };
+    try {
+      if (editing) {
+        await actualizarCita(editing.id, cleaned);
+        showNotif('Cita actualizada');
+      } else {
+        await crearCita(cleaned);
+        showNotif('Cita creada');
+      }
+      setShowModal(false);
+      setEditing(null);
+    } catch (err) {
+      showNotif('No se pudo guardar: ' + (err.message || 'error'), 'error');
     }
-    setShowModal(false);
-    setEditing(null);
   };
 
   const handleDelete = (c) => {
-    confirm(`Eliminar cita con ${c.cliente}.`,
-      () => { setCitas(citas.filter(x => x.id !== c.id)); showNotif('Cita eliminada'); });
+    confirm(`Eliminar cita con ${c.cliente}.`, async () => {
+      try {
+        await eliminarCita(c.id);
+        showNotif('Cita eliminada');
+      } catch (err) {
+        showNotif('No se pudo eliminar: ' + (err.message || 'error'), 'error');
+      }
+    });
   };
 
   const recordar = (c) => {
@@ -2109,7 +2129,8 @@ function Agenda({ t, citas, setCitas, proyectos, showNotif }) {
               </div>
             );
           })}
-          {citas.length === 0 && <p style={{ fontSize: 12, color: t.textSubtle, textAlign: 'center', padding: 20 }}>No hay citas</p>}
+          {loading && citas.length === 0 && <p style={{ fontSize: 12, color: t.textSubtle, textAlign: 'center', padding: 20 }}>Cargando citas…</p>}
+          {!loading && citas.length === 0 && <p style={{ fontSize: 12, color: t.textSubtle, textAlign: 'center', padding: 20 }}>No hay citas</p>}
         </div>
       </Card>
 
