@@ -30,7 +30,7 @@ function guardarCache(key, rows) {
 }
 
 export function useTablaSupabase(tabla, opts) {
-  const { cacheKey, mapFromDB, mapToDB, orderBy = 'created_at' } = opts;
+  const { cacheKey, mapFromDB, mapToDB, orderBy = 'created_at', ascending = true } = opts;
 
   // Arranca con lo cacheado para que la app muestre datos al instante,
   // aún sin señal.
@@ -43,7 +43,7 @@ export function useTablaSupabase(tabla, opts) {
     const { data, error } = await supabase
       .from(tabla)
       .select('*')
-      .order(orderBy, { ascending: true });
+      .order(orderBy, { ascending });
     if (error) {
       // Sin señal o error de red: caer al caché local.
       console.error(`[${tabla}] fetch falló, usando caché:`, error.message);

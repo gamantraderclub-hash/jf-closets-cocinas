@@ -161,3 +161,8 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - `fecha` del presupuesto = `created_at` (no hay columna fecha aparte). `costo_unitario` de items queda en 0 (la UI no separa costo de precio: el "precio" de la partida ES el coste). subtotal/total/utilidad se calculan y se guardan en la cabecera.
 - **ROL (resuelve lo postergado de Fase 2):** para no-admin (`puedeVerUtilidad=false`) se ocultan KPIs financieros, columnas precio/total de partidas, subtotal/margen/total/rentabilidad y los botones Partida/WhatsApp/Exportar. El empleado ve solo concepto+cantidad, read-only.
 - **Alternativa:** si se prefiere ocultar Presupuesto entero a empleados, agregar `'presupuesto'` a `MODULOS_SOLO_ADMIN` en `config/permisos.js` (1 línea).
+
+### 23. Contratos: PDF al vuelo, `datos` stasheado en `contenido_html`
+- Contratos (en ModulosExtra.jsx, admin-only) migrado a Supabase. Columnas: `cliente_nombre`, `cliente_cedula`, `cliente_direccion`, `valor` (numérico), `estado`. El resto (proyecto display, valor formateado, fecha y el blob `datos` del formulario para regenerar el PDF) va stasheado como JSON en `contenido_html`.
+- **El PDF NO se guarda en Storage:** se genera y descarga al vuelo con jsPDF desde `datos` (igual que antes). El bucket `contratos` no se usa todavía. Fix futuro: si se quiere archivar el PDF, subirlo a Storage y guardar `pdf_path` (las storage policies ya están listas).
+- `estado`: la app solo usa 'Generado' → enum 'borrador'. `proyecto_id` se deja null (la UI usa el blob `datos`, no el FK). `numero` (consecutivo CON-AAAA-####) no se genera.

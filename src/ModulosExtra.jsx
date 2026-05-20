@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import logoImg from './logo_original.png';
+import { useTablaSupabase } from './lib/useTablaSupabase';
+import { contratoFromDB, contratoToDB } from './lib/mapeos';
 
 // ============================================================
 // UTILIDADES (compartidas)
@@ -90,7 +92,19 @@ function useLocal(key, def) {
 // MÓDULO: CONTRATOS (con PDF REAL)
 // ============================================================
 export function Contratos({ t, proyectos, showNotif }) {
-  const [contratos, setContratos] = useLocal('jf_contratos', []);
+  // CONTRATOS migrado a Supabase (con caché offline). El PDF se sigue generando
+  // al vuelo desde `datos`; no se guarda el archivo. Ver NOTAS-DEUDA.
+  const {
+    rows: contratos,
+    loading: contratosLoading,
+    crear: crearContrato,
+    eliminar: eliminarContrato,
+  } = useTablaSupabase('contratos', {
+    cacheKey: 'cache_contratos',
+    mapFromDB: contratoFromDB,
+    mapToDB: contratoToDB,
+    ascending: false,
+  });
   const [showModal, setShowModal] = useState(false);
   const [showPreview, setShowPreview] = useState(null);
   const [generando, setGenerando] = useState(false);
@@ -518,7 +532,7 @@ export function Contratos({ t, proyectos, showNotif }) {
         cliente: form.clienteNombre, proyecto: proy?.tipo || 'N/A',
         valor: fmtCOP(toNum(form.valorCifras)), estado: 'Generado', datos
       };
-      setContratos(prev => [contrato, ...prev]);
+      await crearContrato(contrato);
       showNotif('✅ Contrato PDF descargado');
       setShowModal(false);
       setForm(initialForm());
@@ -538,10 +552,14 @@ export function Contratos({ t, proyectos, showNotif }) {
     }
   };
 
-  const eliminar = (id) => {
+  const eliminar = async (id) => {
     if (confirm('¿Eliminar este contrato del historial?')) {
-      setContratos(c => c.filter(x => x.id !== id));
-      showNotif('Contrato eliminado');
+      try {
+        await eliminarContrato(id);
+        showNotif('Contrato eliminado');
+      } catch (e) {
+        showNotif('No se pudo eliminar: ' + (e.message || 'error'), 'error');
+      }
     }
   };
 

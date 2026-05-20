@@ -195,3 +195,44 @@ export function agendaCamposToDB(ui) {
   }
   return out;
 }
+
+// -------- CONTRATOS --------
+// La app guarda {id, fecha, cliente, proyecto, valor (string COP), estado, datos}
+// donde `datos` es el formulario completo para regenerar el PDF. El PDF NO se
+// guarda (se regenera al vuelo). Stasheamos lo display-only + `datos` en
+// `contenido_html` (campo del schema pensado para regenerar) y mapeamos los
+// campos clave a columnas para queryabilidad. Ver NOTAS-DEUDA.
+const soloDigitos = (v) => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0;
+
+export function contratoFromDB(row) {
+  let e = {};
+  try {
+    e = row.contenido_html ? JSON.parse(row.contenido_html) : {};
+  } catch {
+    e = {};
+  }
+  return {
+    id: row.id,
+    fecha: e.fecha || row.created_at || '',
+    cliente: row.cliente_nombre || '',
+    proyecto: e.proyecto || '',
+    valor: e.valor || String(row.valor || ''),
+    estado: 'Generado',
+    datos: e.datos || {},
+  };
+}
+
+export function contratoToDB(ui) {
+  const out = {};
+  if (ui.cliente !== undefined) out.cliente_nombre = ui.cliente;
+  if (ui.datos !== undefined) {
+    out.cliente_cedula = ui.datos?.clienteCC || null;
+    out.cliente_direccion = ui.datos?.clienteDomicilio || null;
+  }
+  if (ui.valor !== undefined) out.valor = soloDigitos(ui.valor);
+  out.estado = 'borrador'; // la app solo maneja 'Generado' -> enum 'borrador'
+  if (ui.datos !== undefined || ui.proyecto !== undefined || ui.valor !== undefined || ui.fecha !== undefined) {
+    out.contenido_html = JSON.stringify({ proyecto: ui.proyecto, valor: ui.valor, fecha: ui.fecha, datos: ui.datos });
+  }
+  return out;
+}
