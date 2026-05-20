@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JF Clósets</string>
+    <string name="title_activity_main">JF Clósets</string>
+    <string name="package_name">com.jfcloset.app</string>
+    <string name="custom_url_scheme">com.jfcloset.app</string>
+</resources>
