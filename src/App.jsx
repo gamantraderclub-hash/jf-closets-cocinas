@@ -18,7 +18,7 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
 import { useTablaSupabase } from './lib/useTablaSupabase';
-import { invFromDB, invToDB } from './lib/mapeos';
+import { invFromDB, invToDB, empFromDB, empToDB } from './lib/mapeos';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -106,12 +106,8 @@ const TAREAS_INICIAL = [
 // INVENTARIO_INICIAL eliminado: el inventario ahora vive en Supabase
 // (tabla `inventario`) vía useTablaSupabase. Ver NOTAS-DEUDA-TECNICA #16.
 
-const EMPLEADOS_INICIAL = [
-  { id: 1, nombre: 'Carlos Ramírez', rol: 'Carpintero senior', salarioBase: 2200000, horasMes: 192, horasExtra: 12, proyectoActual: 1, telefono: '300 111 2222' },
-  { id: 2, nombre: 'Miguel López', rol: 'Carpintero', salarioBase: 1750000, horasMes: 192, horasExtra: 8, proyectoActual: 1, telefono: '300 222 3333' },
-  { id: 3, nombre: 'Ana Morales', rol: 'Diseñadora 3D', salarioBase: 2000000, horasMes: 192, horasExtra: 4, proyectoActual: 2, telefono: '300 333 4444' },
-  { id: 4, nombre: 'Pedro Sánchez', rol: 'Ayudante', salarioBase: 1300000, horasMes: 192, horasExtra: 16, proyectoActual: 3, telefono: '300 444 5555' },
-];
+// EMPLEADOS_INICIAL eliminado: empleados ahora vive en Supabase (tabla
+// `empleados`) vía useTablaSupabase. Ver NOTAS-DEUDA-TECNICA #16.
 
 const CITAS_INICIAL = [
   { id: 1, cliente: 'Familia Mendoza', tipo: 'Visita técnica', fecha: '2026-05-02', hora: '10:00', proyecto: 1, notas: 'Medir cocina principal' },
@@ -161,7 +157,22 @@ export default function JFClosetCocinas() {
     mapToDB: invToDB,
     orderBy: 'nombre',
   });
-  const [empleados, setEmpleados] = useLocalStorage('jf_empleados_v3', EMPLEADOS_INICIAL);
+  // EMPLEADOS migrado a Supabase (con caché offline). La nómina se sigue
+  // calculando al vuelo desde estos datos (no se persiste). `empleados` queda
+  // como array shape UI para Tareas, búsqueda global y export de backup.
+  const {
+    rows: empleados,
+    loading: empleadosLoading,
+    crear: crearEmpleado,
+    actualizar: actualizarEmpleado,
+    eliminar: eliminarEmpleado,
+    importar: importarEmpleados,
+  } = useTablaSupabase('empleados', {
+    cacheKey: 'cache_empleados',
+    mapFromDB: empFromDB,
+    mapToDB: empToDB,
+    orderBy: 'nombre',
+  });
   const [citas, setCitas] = useLocalStorage('jf_citas_v3', CITAS_INICIAL);
   const [presupuestos, setPresupuestos] = useLocalStorage('jf_presupuestos_v3', PRESUPUESTOS_INICIAL);
 
@@ -216,7 +227,7 @@ export default function JFClosetCocinas() {
         if (data.proyectos) setProyectos(data.proyectos);
         if (data.tareas) setTareas(data.tareas);
         if (data.inventario) importarInventario(data.inventario).catch(() => showNotif('No se pudo importar inventario', 'error'));
-        if (data.empleados) setEmpleados(data.empleados);
+        if (data.empleados) importarEmpleados(data.empleados).catch(() => showNotif('No se pudo importar empleados', 'error'));
         if (data.citas) setCitas(data.citas);
         if (data.presupuestos) setPresupuestos(data.presupuestos);
         showNotif('Backup restaurado');
@@ -580,7 +591,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'agenda' && <Agenda t={t} citas={citas} setCitas={setCitas} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} setProyectos={setProyectos} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
           {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
-          {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} setEmpleados={setEmpleados} proyectos={proyectos} showNotif={showNotif} />}
+          {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} loading={empleadosLoading} crearEmpleado={crearEmpleado} actualizarEmpleado={actualizarEmpleado} eliminarEmpleado={eliminarEmpleado} proyectos={proyectos} showNotif={showNotif} />}
         </main>
       </div>
     </div>
@@ -2442,7 +2453,7 @@ const stockBtn = (t) => ({
 // ============================================================
 // NÓMINA
 // ============================================================
-function Nomina({ t, empleados, setEmpleados, proyectos, showNotif }) {
+function Nomina({ t, empleados, loading, crearEmpleado, actualizarEmpleado, eliminarEmpleado, proyectos, showNotif }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const { confirm, ConfirmDialog } = useConfirm();
@@ -2452,28 +2463,38 @@ function Nomina({ t, empleados, setEmpleados, proyectos, showNotif }) {
     return s + toNum(e.salarioBase) + (toNum(e.horasExtra) * horaExtra);
   }, 0);
 
-  const handleSave = (data) => {
+  const handleSave = async (data) => {
     const cleaned = {
-      ...data,
+      nombre: data.nombre, rol: data.rol, telefono: data.telefono,
       salarioBase: toNum(data.salarioBase),
       horasMes: toNum(data.horasMes),
       horasExtra: toNum(data.horasExtra),
-      proyectoActual: toNum(data.proyectoActual)
+      proyectoActual: data.proyectoActual ?? null,
     };
-    if (editing) {
-      setEmpleados(empleados.map(e => e.id === editing.id ? { ...editing, ...cleaned } : e));
-      showNotif('Empleado actualizado');
-    } else {
-      setEmpleados([...empleados, { id: uid(), ...cleaned }]);
-      showNotif('Empleado agregado');
+    try {
+      if (editing) {
+        await actualizarEmpleado(editing.id, cleaned);
+        showNotif('Empleado actualizado');
+      } else {
+        await crearEmpleado(cleaned);
+        showNotif('Empleado agregado');
+      }
+      setShowModal(false);
+      setEditing(null);
+    } catch (err) {
+      showNotif('No se pudo guardar: ' + (err.message || 'error'), 'error');
     }
-    setShowModal(false);
-    setEditing(null);
   };
 
   const handleDelete = (e) => {
-    confirm(`Eliminar a ${e.nombre} de la nómina.`,
-      () => { setEmpleados(empleados.filter(x => x.id !== e.id)); showNotif('Empleado eliminado'); });
+    confirm(`Eliminar a ${e.nombre} de la nómina.`, async () => {
+      try {
+        await eliminarEmpleado(e.id);
+        showNotif('Empleado eliminado');
+      } catch (err) {
+        showNotif('No se pudo eliminar: ' + (err.message || 'error'), 'error');
+      }
+    });
   };
 
   const enviarColilla = (e) => {
@@ -2563,7 +2584,10 @@ function Nomina({ t, empleados, setEmpleados, proyectos, showNotif }) {
                   </tr>
                 );
               })}
-              {empleados.length === 0 && (
+              {loading && empleados.length === 0 && (
+                <tr><td colSpan="7" style={{ padding: 32, textAlign: 'center', color: t.textSubtle, fontSize: 13 }}>Cargando empleados…</td></tr>
+              )}
+              {!loading && empleados.length === 0 && (
                 <tr><td colSpan="7" style={{ padding: 32, textAlign: 'center', color: t.textSubtle, fontSize: 13 }}>No hay empleados registrados</td></tr>
               )}
             </tbody>

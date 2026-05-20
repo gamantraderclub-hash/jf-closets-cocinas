@@ -38,3 +38,44 @@ export function invToDB(ui) {
   if (ui.proveedor !== undefined) out.proveedor = ui.proveedor;
   return out;
 }
+
+// -------- EMPLEADOS --------
+// El schema `empleados` no tiene horasMes/horasExtra/proyectoActual (son del
+// cálculo de nómina, no atributos estáticos del empleado). Para migrar sin
+// cambiar la UI los guardamos en `notas` como JSON. La tabla `nomina` queda
+// para persistir corridas reales de nómina más adelante. Ver NOTAS-DEUDA #18.
+export function empFromDB(row) {
+  let extra = {};
+  try {
+    extra = row.notas ? JSON.parse(row.notas) : {};
+  } catch {
+    extra = {};
+  }
+  return {
+    id: row.id,
+    nombre: row.nombre,
+    rol: row.cargo || '',
+    telefono: row.telefono || '',
+    salarioBase: num(row.salario_base),
+    horasMes: num(extra.horasMes),
+    horasExtra: num(extra.horasExtra),
+    proyectoActual: extra.proyectoActual ?? null,
+  };
+}
+
+export function empToDB(ui) {
+  const out = {};
+  if (ui.nombre !== undefined) out.nombre = ui.nombre;
+  if (ui.rol !== undefined) out.cargo = ui.rol;
+  if (ui.telefono !== undefined) out.telefono = ui.telefono;
+  if (ui.salarioBase !== undefined) out.salario_base = num(ui.salarioBase);
+  // horas + proyecto actual stasheados en notas (no hay columnas para ellos)
+  if (ui.horasMes !== undefined || ui.horasExtra !== undefined || ui.proyectoActual !== undefined) {
+    out.notas = JSON.stringify({
+      horasMes: num(ui.horasMes),
+      horasExtra: num(ui.horasExtra),
+      proyectoActual: ui.proyectoActual ?? null,
+    });
+  }
+  return out;
+}

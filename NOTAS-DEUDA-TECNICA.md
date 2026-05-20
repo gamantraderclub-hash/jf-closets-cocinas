@@ -133,3 +133,8 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 ### 16. Quitar las constantes de data demo en Fase 4
 - **Detalle:** `App.jsx` siembra `PROYECTOS_INICIAL`, `TAREAS_INICIAL`, `INVENTARIO_INICIAL`, `EMPLEADOS_INICIAL`, `CITAS_INICIAL`, `PRESUPUESTOS_INICIAL` como defaults de `useLocalStorage`. Al migrar cada módulo a Supabase hay que reemplazar esos defaults por estado vacío (`[]`) para que la app muestre el vacío real de Supabase y no datos falsos.
 - **Cuándo:** durante la migración de cada módulo en Fase 4 (no antes, para no romper la app mientras tanto).
+
+### 18. Nómina no usa la tabla `nomina`; horas stasheadas en `empleados.notas`
+- **Detalle:** la app calcula la nómina al vuelo (`salario_base` + `horasExtra` × valor hora) y NO persiste corridas de pago. Al migrar empleados (Fase 4), `horasMes`/`horasExtra`/`proyectoActual` no tienen columna en la tabla `empleados`, así que se guardan en `empleados.notas` como JSON (la UI no usa `notas` para empleados, es seguro). La tabla `nomina` del schema queda sin uso por ahora.
+- **Fix futuro:** si José quiere historial de pagos, modelar corridas en la tabla `nomina` (periodo, dias_trabajados, horas_extra, total_pagar, estado) y sacar las horas del JSON. Es cambio de modelo + UI, no solo migración.
+- **Cuándo:** cuando se pida historial/recibos de nómina, no antes.
