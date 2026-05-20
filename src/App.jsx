@@ -18,7 +18,7 @@ import {
 import { useAuth } from './contexts/AuthContext';
 import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
 import { useTablaSupabase } from './lib/useTablaSupabase';
-import { invFromDB, invToDB, empFromDB, empToDB } from './lib/mapeos';
+import { invFromDB, invToDB, empFromDB, empToDB, tareaFromDB, tareaToDB } from './lib/mapeos';
 import { useProyectos } from './lib/useProyectos';
 
 // ============================================================
@@ -92,13 +92,8 @@ function useLocalStorage(key, defaultValue) {
 // PROYECTOS_INICIAL eliminado: proyectos ahora vive en Supabase (tabla
 // `proyectos` + `clientes`) vía useProyectos. Ver NOTAS-DEUDA-TECNICA #16.
 
-const TAREAS_INICIAL = [
-  { id: 1, titulo: 'Cortar tableros cocina Mendoza', asignado: 'Carlos Ramírez', estado: 'pendiente', proyecto: 1, prioridad: 'alta', fecha: '2026-05-02' },
-  { id: 2, titulo: 'Instalar bisagras puertas', asignado: 'Miguel López', estado: 'progreso', proyecto: 1, prioridad: 'media', fecha: '2026-05-04' },
-  { id: 3, titulo: 'Diseño 3D closet Vargas', asignado: 'Ana Morales', estado: 'progreso', proyecto: 2, prioridad: 'alta', fecha: '2026-05-03' },
-  { id: 4, titulo: 'Lijar superficies hotel', asignado: 'Pedro Sánchez', estado: 'terminado', proyecto: 3, prioridad: 'media', fecha: '2026-04-28' },
-  { id: 5, titulo: 'Pintar gabinetes hotel', asignado: 'Carlos Ramírez', estado: 'pendiente', proyecto: 3, prioridad: 'alta', fecha: '2026-05-05' },
-];
+// TAREAS_INICIAL eliminado: tareas ahora vive en Supabase (tabla `tareas`)
+// vía useTablaSupabase. Ver NOTAS-DEUDA-TECNICA #16.
 
 // INVENTARIO_INICIAL eliminado: el inventario ahora vive en Supabase
 // (tabla `inventario`) vía useTablaSupabase. Ver NOTAS-DEUDA-TECNICA #16.
@@ -148,7 +143,21 @@ export default function JFClosetCocinas() {
     eliminar: eliminarProyecto,
     importar: importarProyectos,
   } = useProyectos();
-  const [tareas, setTareas] = useLocalStorage('jf_tareas_v3', TAREAS_INICIAL);
+  // TAREAS migrado a Supabase (con caché offline). `tareas` sigue siendo array
+  // shape UI (asignado por nombre, proyecto = uuid) para Dashboard y búsqueda.
+  const {
+    rows: tareas,
+    loading: tareasLoading,
+    crear: crearTarea,
+    actualizar: actualizarTarea,
+    eliminar: eliminarTarea,
+    importar: importarTareas,
+  } = useTablaSupabase('tareas', {
+    cacheKey: 'cache_tareas',
+    mapFromDB: tareaFromDB,
+    mapToDB: tareaToDB,
+    orderBy: 'created_at',
+  });
   // INVENTARIO migrado a Supabase (con caché offline). `inventario` sigue
   // siendo un array en shape UI, así Dashboard/búsqueda/alertas no cambian.
   const {
@@ -232,7 +241,7 @@ export default function JFClosetCocinas() {
       try {
         const data = JSON.parse(ev.target.result);
         if (data.proyectos) importarProyectos(data.proyectos).catch(() => showNotif('No se pudo importar proyectos', 'error'));
-        if (data.tareas) setTareas(data.tareas);
+        if (data.tareas) importarTareas(data.tareas).catch(() => showNotif('No se pudo importar tareas', 'error'));
         if (data.inventario) importarInventario(data.inventario).catch(() => showNotif('No se pudo importar inventario', 'error'));
         if (data.empleados) importarEmpleados(data.empleados).catch(() => showNotif('No se pudo importar empleados', 'error'));
         if (data.citas) setCitas(data.citas);
@@ -594,7 +603,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'calculadora' && <Calculadora t={t} showNotif={showNotif} />}
           {activeModule === 'despiece' && <Despiece t={t} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'diseno3d' && <Diseno3D t={t} proyectos={proyectos} showNotif={showNotif} />}
-          {activeModule === 'tareas' && <Tareas t={t} tareas={tareas} setTareas={setTareas} proyectos={proyectos} empleados={empleados} showNotif={showNotif} />}
+          {activeModule === 'tareas' && <Tareas t={t} tareas={tareas} loading={tareasLoading} crearTarea={crearTarea} actualizarTarea={actualizarTarea} eliminarTarea={eliminarTarea} proyectos={proyectos} empleados={empleados} showNotif={showNotif} />}
           {activeModule === 'agenda' && <Agenda t={t} citas={citas} setCitas={setCitas} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} actualizarProyecto={actualizarProyecto} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
           {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
@@ -1832,32 +1841,49 @@ function shade(color, percent) {
 // ============================================================
 // TAREAS
 // ============================================================
-function Tareas({ t, tareas, setTareas, proyectos, empleados, showNotif }) {
+function Tareas({ t, tareas, loading, crearTarea, actualizarTarea, eliminarTarea, proyectos, empleados, showNotif }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const { confirm, ConfirmDialog } = useConfirm();
 
-  const moverTarea = (id, nuevoEstado) => {
-    setTareas(tareas.map(t => t.id === id ? { ...t, estado: nuevoEstado } : t));
-    showNotif('Tarea movida');
+  const moverTarea = async (id, nuevoEstado) => {
+    try {
+      await actualizarTarea(id, { estado: nuevoEstado });
+      showNotif('Tarea movida');
+    } catch (err) {
+      showNotif('No se pudo mover la tarea', 'error');
+    }
   };
 
-  const handleSave = (data) => {
-    const cleaned = { ...data, proyecto: toNum(data.proyecto) };
-    if (editing) {
-      setTareas(tareas.map(t => t.id === editing.id ? { ...editing, ...cleaned } : t));
-      showNotif('Tarea actualizada');
-    } else {
-      setTareas([...tareas, { id: uid(), ...cleaned }]);
-      showNotif('Tarea creada');
+  const handleSave = async (data) => {
+    const cleaned = {
+      titulo: data.titulo, asignado: data.asignado, estado: data.estado,
+      proyecto: data.proyecto || null, prioridad: data.prioridad, fecha: data.fecha,
+    };
+    try {
+      if (editing) {
+        await actualizarTarea(editing.id, cleaned);
+        showNotif('Tarea actualizada');
+      } else {
+        await crearTarea(cleaned);
+        showNotif('Tarea creada');
+      }
+      setShowModal(false);
+      setEditing(null);
+    } catch (err) {
+      showNotif('No se pudo guardar: ' + (err.message || 'error'), 'error');
     }
-    setShowModal(false);
-    setEditing(null);
   };
 
   const handleDelete = (tarea) => {
-    confirm(`Eliminar tarea "${tarea.titulo}".`,
-      () => { setTareas(tareas.filter(x => x.id !== tarea.id)); showNotif('Tarea eliminada'); });
+    confirm(`Eliminar tarea "${tarea.titulo}".`, async () => {
+      try {
+        await eliminarTarea(tarea.id);
+        showNotif('Tarea eliminada');
+      } catch (err) {
+        showNotif('No se pudo eliminar: ' + (err.message || 'error'), 'error');
+      }
+    });
   };
 
   const enviarTarea = (tarea) => {
@@ -1878,7 +1904,7 @@ function Tareas({ t, tareas, setTareas, proyectos, empleados, showNotif }) {
       <ConfirmDialog t={t} />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <p style={{ fontSize: 13, color: t.textMuted, margin: 0 }}>
-          Gestiona y comparte tareas con tu equipo via WhatsApp
+          {loading && tareas.length === 0 ? 'Cargando tareas…' : 'Gestiona y comparte tareas con tu equipo via WhatsApp'}
         </p>
         <Btn variant="primary" icon={Plus} onClick={() => { setEditing(null); setShowModal(true); }}>Nueva tarea</Btn>
       </div>

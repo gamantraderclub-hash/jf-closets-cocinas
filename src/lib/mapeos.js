@@ -131,3 +131,34 @@ export function proyCamposToDB(ui) {
   if (ui.fechaEntrega !== undefined) out.fecha_entrega_estimada = ui.fechaEntrega || null;
   return out;
 }
+
+// -------- TAREAS --------
+// estado UI (3) <-> enum del schema (4). asignado es un NOMBRE de empleado
+// (ver migración asignado_nombre); proyecto es el uuid del proyecto.
+const TAREA_ESTADO_UI_A_DB = { pendiente: 'pendiente', progreso: 'en_progreso', terminado: 'completada' };
+const TAREA_ESTADO_DB_A_UI = { pendiente: 'pendiente', en_progreso: 'progreso', completada: 'terminado', cancelada: 'terminado' };
+export const tareaEstadoToDB = (ui) => TAREA_ESTADO_UI_A_DB[ui] || 'pendiente';
+export const tareaEstadoFromDB = (db) => TAREA_ESTADO_DB_A_UI[db] || 'pendiente';
+
+export function tareaFromDB(row) {
+  return {
+    id: row.id,
+    titulo: row.titulo,
+    asignado: row.asignado_nombre || '',
+    estado: tareaEstadoFromDB(row.estado),
+    prioridad: row.prioridad || 'media',
+    proyecto: row.proyecto_id || '',
+    fecha: row.fecha_limite || '',
+  };
+}
+
+export function tareaToDB(ui) {
+  const out = {};
+  if (ui.titulo !== undefined) out.titulo = ui.titulo;
+  if (ui.asignado !== undefined) out.asignado_nombre = ui.asignado;
+  if (ui.estado !== undefined) out.estado = tareaEstadoToDB(ui.estado);
+  if (ui.prioridad !== undefined) out.prioridad = ui.prioridad;
+  if (ui.proyecto !== undefined) out.proyecto_id = ui.proyecto || null;
+  if (ui.fecha !== undefined) out.fecha_limite = ui.fecha || null;
+  return out;
+}

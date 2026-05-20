@@ -145,3 +145,8 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - **`abonado` como columna (lump-sum)**, como lo edita la UI. La tabla `abonos` (pagos individuales) y la vista `proyectos_con_saldo` quedan SIN uso. Fix futuro: registrar abonos individuales y derivar el saldo de la vista si se quiere historial de pagos.
 - **`proyectos.nombre`** es NOT NULL y la UI no tiene ese campo: se sintetiza del tipo.
 - **`created_by`** se deja NULL (la RLS no lo exige). Si se quiere auditoría de autoría, setear al usuario actual al crear.
+
+### 20. Tareas: asignado por nombre (`asignado_a` sin uso)
+- Se agregó la columna `tareas.asignado_nombre` porque la app asigna tareas a EMPLEADOS por nombre (dropdown de empleados), no a usuarios con login. `asignado_a` (FK a profiles) queda NULL.
+- `proyecto` en tareas ahora es el uuid del proyecto (se sacó el `toNum` que lo rompía); estado UI `pendiente/progreso/terminado` ↔ enum `pendiente/en_progreso/completada`.
+- **Fix futuro:** si los empleados llegan a tener cuenta (profiles), enlazar `asignado_a` y derivar el nombre del profile.
