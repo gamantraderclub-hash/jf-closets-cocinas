@@ -17,6 +17,8 @@ import {
 } from 'recharts';
 import { useAuth } from './contexts/AuthContext';
 import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
+import { useTablaSupabase } from './lib/useTablaSupabase';
+import { invFromDB, invToDB } from './lib/mapeos';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -101,14 +103,8 @@ const TAREAS_INICIAL = [
   { id: 5, titulo: 'Pintar gabinetes hotel', asignado: 'Carlos Ramírez', estado: 'pendiente', proyecto: 3, prioridad: 'alta', fecha: '2026-05-05' },
 ];
 
-const INVENTARIO_INICIAL = [
-  { id: 1, material: 'MDF 18mm', stock: 45, minimo: 20, unidad: 'tableros', precio: 145000, proveedor: 'Maderas Norte' },
-  { id: 2, material: 'Melamina Blanca 15mm', stock: 12, minimo: 25, unidad: 'tableros', precio: 125000, proveedor: 'Tableros SA' },
-  { id: 3, material: 'Roble macizo', stock: 8, minimo: 5, unidad: 'm²', precio: 420000, proveedor: 'Maderas Norte' },
-  { id: 4, material: 'Bisagras cazoleta', stock: 240, minimo: 50, unidad: 'unidades', precio: 8500, proveedor: 'Herrajes Pro' },
-  { id: 5, material: 'Cantos PVC 22mm', stock: 8, minimo: 30, unidad: 'rollos', precio: 65000, proveedor: 'Tableros SA' },
-  { id: 6, material: 'Tornillos 4x40', stock: 1200, minimo: 500, unidad: 'unidades', precio: 250, proveedor: 'Herrajes Pro' },
-];
+// INVENTARIO_INICIAL eliminado: el inventario ahora vive en Supabase
+// (tabla `inventario`) vía useTablaSupabase. Ver NOTAS-DEUDA-TECNICA #16.
 
 const EMPLEADOS_INICIAL = [
   { id: 1, nombre: 'Carlos Ramírez', rol: 'Carpintero senior', salarioBase: 2200000, horasMes: 192, horasExtra: 12, proyectoActual: 1, telefono: '300 111 2222' },
@@ -150,7 +146,21 @@ export default function JFClosetCocinas() {
 
   const [proyectos, setProyectos] = useLocalStorage('jf_proyectos_v3', PROYECTOS_INICIAL);
   const [tareas, setTareas] = useLocalStorage('jf_tareas_v3', TAREAS_INICIAL);
-  const [inventario, setInventario] = useLocalStorage('jf_inventario_v3', INVENTARIO_INICIAL);
+  // INVENTARIO migrado a Supabase (con caché offline). `inventario` sigue
+  // siendo un array en shape UI, así Dashboard/búsqueda/alertas no cambian.
+  const {
+    rows: inventario,
+    loading: inventarioLoading,
+    crear: crearMaterial,
+    actualizar: actualizarMaterial,
+    eliminar: eliminarMaterial,
+    importar: importarInventario,
+  } = useTablaSupabase('inventario', {
+    cacheKey: 'cache_inventario',
+    mapFromDB: invFromDB,
+    mapToDB: invToDB,
+    orderBy: 'nombre',
+  });
   const [empleados, setEmpleados] = useLocalStorage('jf_empleados_v3', EMPLEADOS_INICIAL);
   const [citas, setCitas] = useLocalStorage('jf_citas_v3', CITAS_INICIAL);
   const [presupuestos, setPresupuestos] = useLocalStorage('jf_presupuestos_v3', PRESUPUESTOS_INICIAL);
@@ -205,7 +215,7 @@ export default function JFClosetCocinas() {
         const data = JSON.parse(ev.target.result);
         if (data.proyectos) setProyectos(data.proyectos);
         if (data.tareas) setTareas(data.tareas);
-        if (data.inventario) setInventario(data.inventario);
+        if (data.inventario) importarInventario(data.inventario).catch(() => showNotif('No se pudo importar inventario', 'error'));
         if (data.empleados) setEmpleados(data.empleados);
         if (data.citas) setCitas(data.citas);
         if (data.presupuestos) setPresupuestos(data.presupuestos);
@@ -569,7 +579,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'tareas' && <Tareas t={t} tareas={tareas} setTareas={setTareas} proyectos={proyectos} empleados={empleados} showNotif={showNotif} />}
           {activeModule === 'agenda' && <Agenda t={t} citas={citas} setCitas={setCitas} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} setProyectos={setProyectos} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
-          {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} setInventario={setInventario} showNotif={showNotif} />}
+          {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
           {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} setEmpleados={setEmpleados} proyectos={proyectos} showNotif={showNotif} />}
         </main>
       </div>
@@ -2280,7 +2290,7 @@ function Presupuesto({ t, proyectos, setProyectos, presupuestos, setPresupuestos
 // ============================================================
 // INVENTARIO
 // ============================================================
-function Inventario({ t, inventario, setInventario, showNotif }) {
+function Inventario({ t, inventario, loading, crearMaterial, actualizarMaterial, eliminarMaterial, showNotif }) {
   const [filtro, setFiltro] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -2290,25 +2300,45 @@ function Inventario({ t, inventario, setInventario, showNotif }) {
   const valorTotal = inventario.reduce((s, i) => s + (toNum(i.stock) * toNum(i.precio)), 0);
   const criticos = inventario.filter(i => toNum(i.stock) < toNum(i.minimo));
 
-  const handleSave = (data) => {
-    const cleaned = { ...data, stock: toNum(data.stock), minimo: toNum(data.minimo), precio: toNum(data.precio) };
-    if (editing) {
-      setInventario(inventario.map(i => i.id === editing.id ? { ...editing, ...cleaned } : i));
-      showNotif('Material actualizado');
-    } else {
-      setInventario([...inventario, { id: uid(), ...cleaned }]);
-      showNotif('Material agregado');
+  const handleSave = async (data) => {
+    const cleaned = {
+      material: data.material, unidad: data.unidad, proveedor: data.proveedor,
+      stock: toNum(data.stock), minimo: toNum(data.minimo), precio: toNum(data.precio),
+    };
+    try {
+      if (editing) {
+        await actualizarMaterial(editing.id, cleaned);
+        showNotif('Material actualizado');
+      } else {
+        await crearMaterial(cleaned);
+        showNotif('Material agregado');
+      }
+      setShowModal(false);
+      setEditing(null);
+    } catch (e) {
+      showNotif('No se pudo guardar: ' + (e.message || 'error'), 'error');
     }
-    setShowModal(false);
-    setEditing(null);
   };
 
   const handleDelete = (item) => {
-    confirm(`Eliminar "${item.material}" del inventario.`,
-      () => { setInventario(inventario.filter(i => i.id !== item.id)); showNotif('Material eliminado'); });
+    confirm(`Eliminar "${item.material}" del inventario.`, async () => {
+      try {
+        await eliminarMaterial(item.id);
+        showNotif('Material eliminado');
+      } catch (e) {
+        showNotif('No se pudo eliminar: ' + (e.message || 'error'), 'error');
+      }
+    });
   };
 
-  const ajustar = (id, n) => setInventario(inventario.map(i => i.id === id ? { ...i, stock: Math.max(0, toNum(i.stock) + n) } : i));
+  const ajustar = async (item, n) => {
+    const nuevo = Math.max(0, toNum(item.stock) + n);
+    try {
+      await actualizarMaterial(item.id, { stock: nuevo });
+    } catch (e) {
+      showNotif('No se pudo ajustar el stock', 'error');
+    }
+  };
 
   const compartirCriticos = () => {
     if (criticos.length === 0) { showNotif('Sin materiales críticos', 'error'); return; }
@@ -2347,6 +2377,12 @@ function Inventario({ t, inventario, setInventario, showNotif }) {
               </tr>
             </thead>
             <tbody>
+              {loading && inventario.length === 0 && (
+                <tr><td colSpan={8} style={{ ...tdStyle(t), textAlign: 'center', color: t.textMuted, padding: 28 }}>Cargando inventario…</td></tr>
+              )}
+              {!loading && filtrados.length === 0 && (
+                <tr><td colSpan={8} style={{ ...tdStyle(t), textAlign: 'center', color: t.textMuted, padding: 28 }}>Sin materiales. Agregá el primero con "Nuevo material".</td></tr>
+              )}
               {filtrados.map(item => {
                 const crit = toNum(item.stock) < toNum(item.minimo);
                 return (
@@ -2354,9 +2390,9 @@ function Inventario({ t, inventario, setInventario, showNotif }) {
                     <td style={{ ...tdStyle(t), fontWeight: 600, fontSize: 13 }}>{item.material}</td>
                     <td style={tdStyle(t)}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <button onClick={() => ajustar(item.id, -1)} style={stockBtn(t)}>−</button>
+                        <button onClick={() => ajustar(item, -1)} style={stockBtn(t)}>−</button>
                         <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 80, textAlign: 'center' }}>{item.stock} {item.unidad}</span>
-                        <button onClick={() => ajustar(item.id, 1)} style={stockBtn(t)}>+</button>
+                        <button onClick={() => ajustar(item, 1)} style={stockBtn(t)}>+</button>
                       </div>
                     </td>
                     <td style={{ ...tdStyle(t), color: t.textMuted, fontSize: 12.5 }}>{item.minimo}</td>
