@@ -15,6 +15,9 @@ import logoImg from './logo_original.png';
 import { useTablaSupabase } from './lib/useTablaSupabase';
 import { contratoFromDB, contratoToDB } from './lib/mapeos';
 import { supabase } from './lib/supabase';
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
+import { Filesystem, Directory } from '@capacitor/filesystem';
 
 // ============================================================
 // UTILIDADES (compartidas)
@@ -564,7 +567,25 @@ export function Contratos({ t, proyectos, showNotif }) {
     }
   };
 
-  const enviarPorWA = (c) => {
+  const enviarPorWA = async (c) => {
+    // En el celular: regenerar el PDF y compartirlo con el share nativo de
+    // Android (adjunta el archivo). En web: wa.me con texto (no adjunta archivos).
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const pdf = await generarPDF(c.datos, false);
+        const fileName = `Contrato_${(c.datos?.clienteNombre || 'cliente').replace(/\s+/g, '_')}.pdf`;
+        const base64 = pdf.output('datauristring').split(',')[1];
+        const written = await Filesystem.writeFile({ path: fileName, data: base64, directory: Directory.Cache });
+        await Share.share({
+          title: 'Contrato civil de obra',
+          text: `Contrato de ${c.cliente} — Valor ${c.valor}`,
+          url: written.uri,
+        });
+        return;
+      } catch (e) {
+        // si el share nativo falla, caer al wa.me de texto
+      }
+    }
     const tel = proy?.telefono || '';
     const msg = `*JF Clósets y Cocinas*\n\nEstimado/a ${c.cliente},\n\nAdjunto encontrará el contrato civil de obra para su proyecto.\n\n*Valor total:* ${c.valor}\n\nQuedamos atentos a sus comentarios.\n\n*José Ferney Betancur*\n📱 313 712 8361`;
     enviarWA(tel, msg);

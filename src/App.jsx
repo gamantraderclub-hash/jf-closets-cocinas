@@ -22,6 +22,8 @@ import { invFromDB, invToDB, empFromDB, empToDB, tareaFromDB, tareaToDB } from '
 import { useProyectos } from './lib/useProyectos';
 import { useAgenda } from './lib/useAgenda';
 import { usePresupuestos } from './lib/usePresupuestos';
+import { Capacitor } from '@capacitor/core';
+import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -1605,6 +1607,7 @@ function Diseno3D({ t, proyectos, showNotif }) {
   const [generando, setGenerando] = useState(false);
   const [propuesta, setPropuesta] = useState(null);
   const canvasRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   const handleUpload = (e) => {
     const file = e.target.files[0];
@@ -1613,6 +1616,25 @@ function Diseno3D({ t, proyectos, showNotif }) {
       reader.onload = (ev) => setFoto(ev.target.result);
       reader.readAsDataURL(file);
     }
+  };
+
+  // En el celular (Capacitor) abre la cámara nativa; en web, el input file.
+  const tomarFoto = async () => {
+    try {
+      const photo = await CapCamera.getPhoto({
+        quality: 80,
+        resultType: CameraResultType.DataUrl,
+        source: CameraSource.Camera,
+      });
+      if (photo?.dataUrl) setFoto(photo.dataUrl);
+    } catch {
+      /* el usuario canceló o no dio permiso: silencioso */
+    }
+  };
+
+  const abrirFoto = () => {
+    if (Capacitor.isNativePlatform()) tomarFoto();
+    else fileInputRef.current?.click();
   };
 
   const generar = () => {
@@ -1719,23 +1741,21 @@ function Diseno3D({ t, proyectos, showNotif }) {
           <h3 style={{ fontSize: 14, fontWeight: 700, margin: '0 0 14px', color: t.text, display: 'flex', alignItems: 'center', gap: 8 }}>
             <Camera size={16} /> Foto del espacio
           </h3>
-          <label>
-            <div style={{
-              border: `2px dashed ${foto ? '#d97706' : t.border}`,
-              borderRadius: 12, padding: 24, textAlign: 'center', cursor: 'pointer'
-            }}>
-              {foto ? (
-                <img src={foto} alt="Espacio" style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 8 }} />
-              ) : (
-                <>
-                  <Upload size={32} style={{ color: t.textSubtle, marginBottom: 8 }} />
-                  <p style={{ fontSize: 13, color: t.text, margin: 0 }}>Click para subir foto</p>
-                  <p style={{ fontSize: 11, color: t.textSubtle, margin: '4px 0 0' }}>JPG, PNG hasta 10MB</p>
-                </>
-              )}
-              <input type="file" accept="image/*" onChange={handleUpload} style={{ display: 'none' }} />
-            </div>
-          </label>
+          <div onClick={abrirFoto} style={{
+            border: `2px dashed ${foto ? '#d97706' : t.border}`,
+            borderRadius: 12, padding: 24, textAlign: 'center', cursor: 'pointer'
+          }}>
+            {foto ? (
+              <img src={foto} alt="Espacio" style={{ width: '100%', height: 180, objectFit: 'cover', borderRadius: 8 }} />
+            ) : (
+              <>
+                <Upload size={32} style={{ color: t.textSubtle, marginBottom: 8 }} />
+                <p style={{ fontSize: 13, color: t.text, margin: 0 }}>{Capacitor.isNativePlatform() ? 'Tocar para tomar foto' : 'Click para subir foto'}</p>
+                <p style={{ fontSize: 11, color: t.textSubtle, margin: '4px 0 0' }}>JPG, PNG hasta 10MB</p>
+              </>
+            )}
+            <input ref={fileInputRef} type="file" accept="image/*" onChange={handleUpload} style={{ display: 'none' }} />
+          </div>
         </Card>
 
         <Card t={t}>

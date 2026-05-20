@@ -178,3 +178,17 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - **SECRET (acción de Jordy):** setear `DEEPSEEK_API_KEY` en Supabase (Dashboard → Edge Functions → Secrets, o `supabase secrets set`). Sin esto la función da 500.
 - **Chat sin migrar a `chats_ia`:** el historial sigue en `localStorage['jf_chat']` (no sincroniza entre dispositivos). Migrar a la tabla `chats_ia` (por usuario) es el paso que falta. Es additivo; no bloquea el uso del asistente.
 - **Formato de mensajes:** se envía el saludo inicial (rol assistant) como primer mensaje a DeepSeek. Funciona, pero si DeepSeek rechaza un assistant inicial, filtrarlo antes de enviar.
+
+---
+
+## Fase 6 — Capacitor + Android — 2026-05-20
+
+- Andamiaje Capacitor 8.3.4 (core/android/cli) + `capacitor.config.json` (androidScheme https, splash). Scripts `android:build` / `android:open`. Con esto ya se puede generar un APK funcional.
+- **Cámara nativa** en Diseño 3D (`@capacitor/camera`): en celular abre la cámara; en web, input file (fallback vía `Capacitor.isNativePlatform()`). El plugin lucide `Camera` se importó como `CapCamera` para no chocar con el ícono.
+- **Compartir nativo** del PDF en Contratos (`@capacitor/share` + `@capacitor/filesystem`): en celular regenera el PDF, lo escribe en cache y lo comparte por el share de Android (adjunta el archivo); en web mantiene el wa.me de texto.
+
+### 25. Pendientes de Fase 6
+- **Acción de Jordy (necesita Android Studio):** `npx cap add android` → `npm run android:build` → `npm run android:open` → Build APK. El `android/` nativo no se generó acá (no hay SDK).
+- **Push notifications:** NO cableadas. `@capacitor/push-notifications` necesita proyecto Firebase/FCM + `google-services.json`. Pendiente; documentar el setup cuando se quiera (recordatorios de agenda).
+- **Logo del splash:** falta poner el logo en los recursos Android (con `@capacitor/assets` o manual en Android Studio). Hoy el splash es solo el color de marca.
+- **Caché offline:** sigue en `localStorage` (funciona en el WebView). Se podría migrar a `@capacitor/preferences` para persistencia más robusta en Android, pero no es necesario.
