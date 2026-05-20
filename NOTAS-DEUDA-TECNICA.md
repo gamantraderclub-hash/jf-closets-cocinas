@@ -58,9 +58,11 @@ Comparado contra el checklist de seguridad oficial de Supabase. El schema ya est
 - **Severidad:** **CRÍTICA** si no se ejecutaron
 - **Detalle:** Al final de `schema.sql` hay 6 políticas de Storage **comentadas** con la nota "descomentar y ejecutar después de crear los buckets". Si José solo ejecutó el schema y luego creó los buckets, las policies NO están aplicadas → los buckets quedan accesibles a cualquiera con la anon key (incluso para `contratos` que es "privado"). Sin policies, RLS en storage.objects bloquea TODO, lo que también rompe la app.
 - **Acción:** **PREGUNTAR A JORDY** antes de Fase 4 (módulos Contratos y Diseño 3D usan Storage). Si no se ejecutaron, hay que correrlas.
+- **RESUELTO (2026-05-20):** se descubrió que el schema NUNCA se había aplicado en el proyecto `gggyklmjtantpoocsnce` (0 tablas; REST daba 404 PGRST205). Se aplicó todo vía MCP en 2 migraciones: `jf_closets_schema_v1` (19 tablas + RLS + RPCs + triggers) y `jf_storage_buckets_policies` (3 buckets + las 6 storage policies). Verificado: 19 tablas, 1 vista, 3 buckets (contratos/disenos privados, logos público), 6 storage policies, REST resuelve 200.
 
 ### 9. Idea: correr `get_advisors` del MCP de Supabase
 - Cuando esté listo el MCP de Supabase configurado, correr `get_advisors` para que el motor de Supabase analice el schema actual y nos diga problemas que no detectamos manualmente. Es un análisis automático oficial.
+- **RESUELTO (2026-05-20):** corrido. Hallazgos abajo en la sección del 2026-05-20.
 
 ---
 
@@ -72,3 +74,47 @@ Skills instaladas en `.agents/skills/` (gitignored, recrear con `npx skills add 
 - **`supabase-postgres-best-practices`** — 33+ guías sobre queries, índices, RLS performance, conexiones, locking, schema design
 
 **Cuándo consultarlas:** cada vez que escribamos SQL, configuremos auth, ajustemos RLS o diseñemos queries en los módulos. Especialmente relevante en Fase 2 (auth) y Fase 4 (queries de cada módulo).
+
+---
+
+## Schema desplegado + advisors (post-deploy real) — 2026-05-20
+
+El schema se aplicó por primera vez en `gggyklmjtantpoocsnce` vía MCP (ver item #8). Con la DB ya poblada de estructura, `get_advisors` devolvió esto. **Nada de esto se arregla ahora** — se ataca en la pasada de deuda al final. Ninguno bloquea Fase 2.
+
+### Advisor de SEGURIDAD
+
+### 10. `function_search_path_mutable` (WARN ×7) — NUEVO
+- **Detalle:** las 7 funciones (`set_updated_at`, `is_admin`, `can_write`, `current_role_name`, `redeem_invitation`, `handle_new_user`) no fijan `search_path`. Riesgo teórico de hijacking vía objetos en un schema atacante-controlado en el path.
+- **Fix:** agregar `set search_path = ''` (o `= public, pg_temp`) a cada función y calificar nombres. Refactor batch.
+- **Cuándo:** misma pasada que #6 (endurecimiento RLS/funciones), después de Fase 4.
+
+### 11. `public_bucket_allows_listing` (WARN) — NUEVO
+- **Detalle:** la policy `logos_public_read` permite `SELECT` amplio sobre `storage.objects` del bucket público `logos`, o sea cualquiera puede LISTAR los archivos (no solo accederlos por URL). Para `logos` el impacto es bajo (no hay nada sensible), pero es más permiso del necesario.
+- **Fix:** los buckets públicos no necesitan policy de SELECT para servir por URL; se puede borrar `logos_public_read`, o restringirla. Evaluar en la pasada de deuda.
+
+### Confirma hallazgos ya documentados
+- `security_definer_view` (ERROR) sobre `proyectos_con_saldo` → ya es el **item #5**. Fix con `security_invoker = true` en Fase 4 (módulo Proyectos).
+- `anon_security_definer_function_executable` + `authenticated_...` (WARN ×10, las 5 funciones SECURITY DEFINER × anon/authenticated) → ya es el **item #7**. Documentado como seguro (self-scoped por `auth.uid()`); endurecer opcional con `REVOKE EXECUTE ... FROM public`.
+
+### Advisor de PERFORMANCE (90 lints, todos esperables en schema nuevo sin datos)
+
+### 12. `auth_rls_initplan` (WARN ×17)
+- **Detalle:** varias policies llaman `auth.uid()` / `is_admin()` por fila en vez de una vez por query. A escala (miles de filas) cuesta. Con el volumen de una carpintería de 6 usuarios es irrelevante hoy.
+- **Fix:** envolver en subquery: `(select auth.uid())`, `(select is_admin())`. Refactor batch junto con #6.
+
+### 13. `multiple_permissive_policies` (WARN ×35)
+- **Detalle:** tablas con 2 policies permisivas para el mismo rol/acción (ej. `*_select` + `*_admin` o `*_admin_all`), que Postgres evalúa ambas (OR). Es el patrón "lectura todos + admin all" del schema; funciona, solo cuesta un poco de performance.
+- **Fix:** consolidar policies por acción. Evaluar en pasada de deuda; puede no valer la pena por la baja escala.
+
+### 14. `unindexed_foreign_keys` (INFO ×23) y `unused_index` (INFO ×15)
+- **Detalle:** FKs sin índice de cobertura y los índices que sí creamos aún "sin usar" (lógico: no hay datos ni tráfico todavía). Informativo.
+- **Fix:** revisar después de migrar datos reales (Fase 3+) y ver patrones de query reales antes de agregar/quitar índices. No tocar a ciegas ahora.
+
+---
+
+## Doc desactualizada en `PLAN-CLAUDE-CODE.md` — 2026-05-20
+
+### 15. El plan todavía habla de Anthropic/Claude para el LLM
+- **Severidad:** baja (doc), pero confunde
+- **Detalle:** `PLAN-CLAUDE-CODE.md` quedó viejo respecto a la decisión de usar DeepSeek: Fase 0 paso 10 dice `ANTHROPIC_API_KEY`, Fase 5 dice `edge-function-claude.ts` y "llamada directa a api.anthropic.com". El archivo real (`edge-function-deepseek.ts`) ya usa DeepSeek correctamente y el secret es `DEEPSEEK_API_KEY`.
+- **Fix:** actualizar el plan (Fase 0 paso 10 → `DEEPSEEK_API_KEY`; Fase 5 → `edge-function-deepseek.ts`, `supabase.com` secrets, sin api.anthropic.com). Doc-only, se puede hacer cuando reescribamos el README en Fase 6.
