@@ -15,3 +15,5 @@ jf-backup*.json
 # Skills locales del agente (instalables con `npx skills add ...`)
 .agents/
 
+
+.vercel
