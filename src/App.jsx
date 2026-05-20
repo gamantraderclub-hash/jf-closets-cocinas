@@ -8,13 +8,15 @@ import {
   ChevronRight, X, Edit2, Trash2, FileText, Download, Send,
   Image as ImageIcon, Palette, Hammer, Briefcase, ArrowUpRight,
   Filter, MoreVertical, Camera, Eye, Layers, Grid3x3, Save,
-  Phone, Moon, Sun, Database, RotateCcw, Menu, ChevronDown,
+  Phone, Moon, Sun, Database, RotateCcw, Menu, ChevronDown, LogOut,
   TrendingDown, Target, Zap, MapPin, Mail, FileDown, Calculator, Award
 } from 'lucide-react';
 import {
   LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, AreaChart, Legend
 } from 'recharts';
+import { useAuth } from './contexts/AuthContext';
+import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -144,6 +146,8 @@ export default function JFClosetCocinas() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
 
+  const { profile, signOut } = useAuth();
+
   const [proyectos, setProyectos] = useLocalStorage('jf_proyectos_v3', PROYECTOS_INICIAL);
   const [tareas, setTareas] = useLocalStorage('jf_tareas_v3', TAREAS_INICIAL);
   const [inventario, setInventario] = useLocalStorage('jf_inventario_v3', INVENTARIO_INICIAL);
@@ -170,6 +174,15 @@ export default function JFClosetCocinas() {
     { id: 'despiece', label: 'Despiece', icon: Scissors, group: 'tecnica' },
     { id: 'diseno3d', label: 'Diseño 3D', icon: Box, group: 'tecnica' },
   ];
+
+  // Solo los módulos que el rol puede ver (la seguridad real vive en RLS).
+  const navItemsVisibles = filtrarNavItems(navItems, profile?.role);
+
+  // Si quedó un módulo prohibido guardado en localStorage, volver al dashboard.
+  useEffect(() => {
+    const visible = filtrarNavItems(navItems, profile?.role).some((i) => i.id === activeModule);
+    if (!visible) setActiveModule('dashboard');
+  }, [profile?.role, activeModule]);
 
   // BACKUP / RESTAURAR
   const exportarBackup = () => {
@@ -354,7 +367,7 @@ export default function JFClosetCocinas() {
                 }</p>
               )}
               {!sidebarOpen && gi > 0 && <div style={{ height: 1, background: t.sidebarBorder, margin: '14px 12px' }} />}
-              {navItems.filter(i => i.group === grupo).map(item => {
+              {navItemsVisibles.filter(i => i.group === grupo).map(item => {
                 const Icon = item.icon;
                 const isActive = activeModule === item.id;
                 return (
@@ -408,6 +421,27 @@ export default function JFClosetCocinas() {
         </nav>
 
         <div style={{ padding: 10, borderTop: `1px solid ${t.sidebarBorder}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {profile && (
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 10,
+              padding: sidebarOpen ? '6px 8px 10px' : '6px 0 10px',
+              justifyContent: sidebarOpen ? 'flex-start' : 'center',
+              borderBottom: `1px solid ${t.sidebarBorder}`, marginBottom: 4
+            }}>
+              <div style={{
+                width: 30, height: 30, flexShrink: 0, borderRadius: '50%',
+                background: 'linear-gradient(135deg, #fbbf24 0%, #d97706 100%)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                fontWeight: 800, color: '#1c1917', fontSize: 12
+              }}>{(profile.nombre || '?').charAt(0).toUpperCase()}</div>
+              {sidebarOpen && (
+                <div style={{ overflow: 'hidden' }}>
+                  <p style={{ fontSize: 12.5, fontWeight: 700, color: t.sidebarTextStrong, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{profile.nombre}</p>
+                  <p style={{ fontSize: 10.5, color: '#78716c' }}>{ETIQUETA_ROL[profile.role] || profile.role}</p>
+                </div>
+              )}
+            </div>
+          )}
           <button onClick={() => setDarkMode(!darkMode)}
             title={darkMode ? 'Modo claro' : 'Modo oscuro'}
             style={{ ...sideBtnStyle(t), color: t.sidebarText }}>
@@ -423,6 +457,11 @@ export default function JFClosetCocinas() {
             style={{ ...sideBtnStyle(t), color: t.sidebarText }}>
             <ChevronRight size={16} style={{ transform: sidebarOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
             {sidebarOpen && <span>Colapsar</span>}
+          </button>
+          <button onClick={signOut} title="Cerrar sesión"
+            style={{ ...sideBtnStyle(t), color: '#fca5a5' }}>
+            <LogOut size={16} />
+            {sidebarOpen && <span>Cerrar sesión</span>}
           </button>
         </div>
       </aside>
