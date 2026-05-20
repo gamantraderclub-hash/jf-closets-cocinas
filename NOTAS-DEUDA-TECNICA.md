@@ -166,3 +166,15 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - Contratos (en ModulosExtra.jsx, admin-only) migrado a Supabase. Columnas: `cliente_nombre`, `cliente_cedula`, `cliente_direccion`, `valor` (numérico), `estado`. El resto (proyecto display, valor formateado, fecha y el blob `datos` del formulario para regenerar el PDF) va stasheado como JSON en `contenido_html`.
 - **El PDF NO se guarda en Storage:** se genera y descarga al vuelo con jsPDF desde `datos` (igual que antes). El bucket `contratos` no se usa todavía. Fix futuro: si se quiere archivar el PDF, subirlo a Storage y guardar `pdf_path` (las storage policies ya están listas).
 - `estado`: la app solo usa 'Generado' → enum 'borrador'. `proyecto_id` se deja null (la UI usa el blob `datos`, no el FK). `numero` (consecutivo CON-AAAA-####) no se genera.
+
+---
+
+## Fase 5 — Asistente IA (DeepSeek vía Edge Function) — 2026-05-20
+
+- **Edge Function `chat-ia` desplegada** por MCP (DeepSeek, `verify_jwt: true`). El frontend (`AsistenteIA`) ya NO tiene API key ni llama a `api.anthropic.com`: usa `supabase.functions.invoke('chat-ia', { body: { system, messages } })`. Se quitó el modal de "Configurar IA" y el estado `apiKey`/`jf_api_key`. Maneja 429 (límite diario), 403 (sin permisos) y offline (fallback a plantillas). Muestra contador `uso_hoy / limite_diario`.
+- Validado: invoke como José pasa auth + rol/límite y llega a "DEEPSEEK_API_KEY no configurada" (500). Funciona; falta el secret.
+
+### 24. Pendientes de Fase 5
+- **SECRET (acción de Jordy):** setear `DEEPSEEK_API_KEY` en Supabase (Dashboard → Edge Functions → Secrets, o `supabase secrets set`). Sin esto la función da 500.
+- **Chat sin migrar a `chats_ia`:** el historial sigue en `localStorage['jf_chat']` (no sincroniza entre dispositivos). Migrar a la tabla `chats_ia` (por usuario) es el paso que falta. Es additivo; no bloquea el uso del asistente.
+- **Formato de mensajes:** se envía el saludo inicial (rol assistant) como primer mensaje a DeepSeek. Funciona, pero si DeepSeek rechaza un assistant inicial, filtrarlo antes de enviar.

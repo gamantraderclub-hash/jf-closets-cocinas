@@ -14,6 +14,7 @@ import jsPDF from 'jspdf';
 import logoImg from './logo_original.png';
 import { useTablaSupabase } from './lib/useTablaSupabase';
 import { contratoFromDB, contratoToDB } from './lib/mapeos';
+import { supabase } from './lib/supabase';
 
 // ============================================================
 // UTILIDADES (compartidas)
@@ -1241,47 +1242,43 @@ export function AsistenteIA({ t, showNotif }) {
   ]);
   const [input, setInput] = useState('');
   const [cargando, setCargando] = useState(false);
-  const [showConfig, setShowConfig] = useState(false);
-  const [apiKey, setApiKey] = useLocal('jf_api_key', '');
-  const [tempKey, setTempKey] = useState('');
+  const [uso, setUso] = useState(null); // contador del día (del _meta de la Edge Function)
   const chatRef = useRef(null);
-
-  const tieneAPI = apiKey && apiKey.startsWith('sk-ant-');
 
   useEffect(() => {
     if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
   }, [mensajes, cargando]);
 
-  // Llamada a Claude API
-  const llamarClaude = async (mensajesHistorial) => {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-5-20250929',
-        max_tokens: 1500,
-        system: SYSTEM_PROMPT,
-        messages: mensajesHistorial
-          .filter(m => m.rol !== 'sistema')
-          .map(m => ({
-            role: m.rol === 'usuario' ? 'user' : 'assistant',
-            content: m.texto
-          }))
-      })
+  // Llamada a la IA vía Edge Function (DeepSeek server-side). La API key vive
+  // en Supabase secrets, no en el cliente. La función valida rol y límite diario.
+  const llamarIA = async (mensajesHistorial) => {
+    const messages = mensajesHistorial
+      .filter(m => m.rol !== 'sistema')
+      .map(m => ({ role: m.rol === 'usuario' ? 'user' : 'assistant', content: m.texto }));
+
+    const { data, error } = await supabase.functions.invoke('chat-ia', {
+      body: { system: SYSTEM_PROMPT, messages },
     });
 
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error?.message || `Error ${response.status}`);
+    if (error) {
+      // FunctionsHttpError trae la respuesta en error.context; si no hay
+      // contexto es un fallo de red (sin señal) -> fallback a plantillas.
+      let status, body = {};
+      if (error.context && typeof error.context.json === 'function') {
+        status = error.context.status;
+        try { body = await error.context.json(); } catch {}
+      }
+      if (!status) {
+        const e = new Error('sin-conexion');
+        e.offline = true;
+        throw e;
+      }
+      const e = new Error(body.error || `Error ${status}`);
+      e.status = status;
+      throw e;
     }
 
-    const data = await response.json();
-    return data.content?.[0]?.text || 'No pude procesar la respuesta.';
+    return { texto: data?.content?.[0]?.text || 'No pude procesar la respuesta.', meta: data?._meta };
   };
 
   const enviarMensaje = async (texto, plantillaKey = null) => {
@@ -1294,25 +1291,22 @@ export function AsistenteIA({ t, showNotif }) {
     setCargando(true);
 
     try {
-      let respuesta;
-      if (tieneAPI) {
-        // Modo online con Claude
-        respuesta = await llamarClaude(nuevos);
-      } else {
-        // Modo offline con plantilla
-        await new Promise(r => setTimeout(r, 800));
-        if (plantillaKey && PLANTILLAS_OFFLINE[plantillaKey]) {
-          respuesta = PLANTILLAS_OFFLINE[plantillaKey].response;
-        } else {
-          respuesta = `_(Modo plantillas — sin API configurada)_\n\nPara responder esta pregunta específica necesito conexión a Claude AI.\n\n*Opciones:*\n\n1. **Usa una de las acciones rápidas** del panel izquierdo (tienen respuestas profesionales pre-armadas)\n\n2. **Configura tu API key** haciendo clic en el ⚙️ Configurar IA arriba a la derecha. Cuesta menos de $5 USD/mes y desbloqueas conversación libre.\n\nPara obtener tu API key: ve a *console.anthropic.com* → API Keys → Create Key`;
-        }
-      }
+      const { texto: respuesta, meta } = await llamarIA(nuevos);
+      if (meta) setUso(meta);
       setMensajes(prev => [...prev, { rol: 'asistente', texto: respuesta }]);
     } catch (e) {
-      const errMsg = e.message.includes('CORS') || e.message.includes('Failed to fetch')
-        ? '⚠️ *Error de conexión con la API.*\n\nVerifica:\n• Tu API key sea válida (debe empezar con `sk-ant-`)\n• Tengas conexión a internet\n• Tu cuenta de Anthropic tenga saldo'
-        : `⚠️ *Error:* ${e.message}\n\nIntenta de nuevo o usa una acción rápida del panel.`;
-      setMensajes(prev => [...prev, { rol: 'asistente', texto: errMsg }]);
+      let respuesta;
+      if (e.offline) {
+        // Sin señal: usar plantilla pre-armada si la hay
+        respuesta = (plantillaKey && PLANTILLAS_OFFLINE[plantillaKey])
+          ? PLANTILLAS_OFFLINE[plantillaKey].response
+          : '⚠️ *Sin conexión.* Usá una acción rápida del panel izquierdo (tienen respuestas pre-armadas) o reintentá cuando vuelva la señal.';
+      } else if (e.status === 429 || e.status === 403) {
+        respuesta = `⚠️ ${e.message}`;
+      } else {
+        respuesta = `⚠️ *Error:* ${e.message}\n\nIntentá de nuevo o usá una acción rápida del panel.`;
+      }
+      setMensajes(prev => [...prev, { rol: 'asistente', texto: respuesta }]);
     }
     setCargando(false);
   };
@@ -1336,21 +1330,6 @@ export function AsistenteIA({ t, showNotif }) {
     }
   };
 
-  const guardarKey = () => {
-    if (tempKey && tempKey.startsWith('sk-ant-')) {
-      setApiKey(tempKey);
-      setTempKey('');
-      setShowConfig(false);
-      showNotif('✅ API key guardada');
-    } else if (tempKey === '') {
-      setApiKey('');
-      setShowConfig(false);
-      showNotif('Modo plantillas activado');
-    } else {
-      showNotif('La key debe empezar con sk-ant-', 'error');
-    }
-  };
-
   // Renderizar texto con formato (negrillas con *)
   const renderText = (txt) => {
     const parts = txt.split(/(\*[^*]+\*)/g);
@@ -1368,32 +1347,24 @@ export function AsistenteIA({ t, showNotif }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
         {/* Status card */}
         <div style={{
-          background: tieneAPI
-            ? 'linear-gradient(135deg, rgba(22,163,74,0.08), rgba(22,163,74,0.03))'
-            : 'linear-gradient(135deg, rgba(217,119,6,0.08), rgba(217,119,6,0.03))',
-          border: `1px solid ${tieneAPI ? 'rgba(22,163,74,0.2)' : 'rgba(217,119,6,0.2)'}`,
+          background: 'linear-gradient(135deg, rgba(22,163,74,0.08), rgba(22,163,74,0.03))',
+          border: '1px solid rgba(22,163,74,0.2)',
           borderRadius: 12, padding: 14
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-            {tieneAPI ? <Wifi size={14} color="#16a34a" /> : <WifiOff size={14} color="#d97706" />}
-            <span style={{ fontSize: 11, fontWeight: 700, color: tieneAPI ? '#16a34a' : '#d97706', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-              {tieneAPI ? 'Modo IA · Online' : 'Modo plantillas'}
+            <Wifi size={14} color="#16a34a" />
+            <span style={{ fontSize: 11, fontWeight: 700, color: '#16a34a', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+              Asistente IA · Online
             </span>
           </div>
           <p style={{ fontSize: 11.5, color: t.textMuted, margin: 0, lineHeight: 1.4 }}>
-            {tieneAPI
-              ? 'Conversación libre con Claude Sonnet 4.5'
-              : 'Respuestas pre-armadas. Configura tu API key para chat libre.'}
+            Conversación libre. La IA corre en el servidor; no hay que configurar nada.
           </p>
-          <button onClick={() => { setTempKey(apiKey); setShowConfig(true); }} style={{
-            marginTop: 8, padding: '6px 10px', fontSize: 11, fontWeight: 600,
-            background: 'transparent', border: `1px solid ${tieneAPI ? '#16a34a' : '#d97706'}`,
-            color: tieneAPI ? '#16a34a' : '#d97706',
-            borderRadius: 7, cursor: 'pointer',
-            display: 'inline-flex', alignItems: 'center', gap: 5
-          }}>
-            <Settings size={11} /> {tieneAPI ? 'Cambiar API key' : 'Configurar IA'}
-          </button>
+          {uso && (
+            <p style={{ fontSize: 11, color: t.textSubtle, margin: '8px 0 0', fontWeight: 600 }}>
+              Consultas hoy: {uso.uso_hoy} / {uso.limite_diario}
+            </p>
+          )}
         </div>
 
         {/* Acciones rápidas */}
@@ -1475,7 +1446,7 @@ export function AsistenteIA({ t, showNotif }) {
               <div style={{ fontSize: 14, fontWeight: 700, color: t.text }}>Asistente JF</div>
               <div style={{ fontSize: 11, color: '#16a34a', display: 'flex', alignItems: 'center', gap: 5 }}>
                 <span style={{ width: 6, height: 6, borderRadius: 3, background: '#16a34a', animation: 'pulse 2s infinite' }} />
-                {tieneAPI ? 'Claude Sonnet 4.5 · En línea' : 'Plantillas activas · Disponible'}
+                Asistente IA · En línea
               </div>
             </div>
           </div>
@@ -1567,7 +1538,7 @@ export function AsistenteIA({ t, showNotif }) {
           <input value={input}
             onChange={e => setInput(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviarMensaje(); } }}
-            placeholder={tieneAPI ? 'Pregúntame lo que necesites...' : 'Usa las acciones rápidas o configura tu API key'}
+            placeholder="Pregúntame lo que necesites..."
             disabled={cargando}
             style={{
               flex: 1, padding: '11px 14px',
@@ -1592,81 +1563,6 @@ export function AsistenteIA({ t, showNotif }) {
         </div>
       </div>
 
-      {/* MODAL: Configurar API */}
-      {showConfig && (
-        <div onClick={() => setShowConfig(false)} style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(6px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: 16
-        }}>
-          <div onClick={e => e.stopPropagation()} style={{
-            background: t.surface, color: t.text,
-            borderRadius: 18, padding: 28, width: 480, maxWidth: '100%',
-            border: `1px solid ${t.border}`, boxShadow: '0 25px 60px rgba(0,0,0,0.4)'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-              <div style={{
-                width: 44, height: 44, borderRadius: 12,
-                background: 'linear-gradient(135deg, #d97706, #92400e)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center'
-              }}>
-                <Key size={20} color="#fff" />
-              </div>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: t.text }}>Configurar API key de Claude</h3>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: t.textMuted }}>Activa el modo IA conversacional</p>
-              </div>
-            </div>
-
-            <div style={{
-              padding: 14, background: t.bgAlt, borderRadius: 10,
-              marginBottom: 16, border: `1px solid ${t.border}`
-            }}>
-              <p style={{ fontSize: 12, color: t.text, fontWeight: 600, margin: '0 0 8px' }}>📋 Cómo obtenerla (5 minutos):</p>
-              <ol style={{ fontSize: 11.5, color: t.textMuted, margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
-                <li>Ve a <a href="https://console.anthropic.com" target="_blank" rel="noopener" style={{ color: '#d97706', fontWeight: 600 }}>console.anthropic.com</a></li>
-                <li>Crea una cuenta (o inicia sesión)</li>
-                <li>Ve a <strong>API Keys → Create Key</strong></li>
-                <li>Carga $5 USD de saldo (alcanza para meses)</li>
-                <li>Copia la key (empieza con <code style={{ background: t.surface, padding: '1px 5px', borderRadius: 4, fontSize: 10.5 }}>sk-ant-</code>) y pégala aquí</li>
-              </ol>
-            </div>
-
-            <label style={labStyle(t)}>Tu API key (se guarda solo en tu computador)</label>
-            <input type="password" value={tempKey}
-              onChange={e => setTempKey(e.target.value)}
-              placeholder="sk-ant-api03-..."
-              style={{ ...inputStyle(t), fontFamily: 'monospace', fontSize: 12 }} />
-            <p style={{ fontSize: 11, color: t.textSubtle, margin: '8px 0 16px' }}>
-              💡 La key se guarda <strong>solo en este navegador</strong>. Nunca la enviamos a ningún servidor nuestro.
-              Costo aproximado: $0.002 por consulta (~$3-8 USD/mes con uso normal).
-            </p>
-
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button onClick={() => setShowConfig(false)} style={{
-                flex: 1, padding: '11px', background: 'transparent', color: t.text,
-                border: `1px solid ${t.border}`, borderRadius: 10, cursor: 'pointer',
-                fontSize: 13, fontWeight: 600
-              }}>Cancelar</button>
-              {apiKey && (
-                <button onClick={() => { setApiKey(''); setTempKey(''); setShowConfig(false); showNotif('API key eliminada'); }} style={{
-                  padding: '11px 16px', background: 'transparent', color: '#dc2626',
-                  border: '1px solid #dc2626', borderRadius: 10, cursor: 'pointer',
-                  fontSize: 13, fontWeight: 600
-                }}>Eliminar key</button>
-              )}
-              <button onClick={guardarKey} style={{
-                flex: 2, padding: '11px',
-                background: 'linear-gradient(135deg, #d97706, #92400e)',
-                color: '#fff', border: 'none', borderRadius: 10,
-                cursor: 'pointer', fontSize: 13, fontWeight: 700,
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7
-              }}>
-                <CheckCircle2 size={15} /> Guardar y activar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <style>{`
         @keyframes bounce {
