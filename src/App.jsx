@@ -16,11 +16,12 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Area, AreaChart, Legend
 } from 'recharts';
 import { useAuth } from './contexts/AuthContext';
-import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
+import { filtrarNavItems, ETIQUETA_ROL, puedeVerUtilidad } from './config/permisos';
 import { useTablaSupabase } from './lib/useTablaSupabase';
 import { invFromDB, invToDB, empFromDB, empToDB, tareaFromDB, tareaToDB } from './lib/mapeos';
 import { useProyectos } from './lib/useProyectos';
 import { useAgenda } from './lib/useAgenda';
+import { usePresupuestos } from './lib/usePresupuestos';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -105,17 +106,8 @@ function useLocalStorage(key, defaultValue) {
 // CITAS_INICIAL eliminado: agenda ahora vive en Supabase (tabla
 // `eventos_agenda`) vía useAgenda. Ver NOTAS-DEUDA-TECNICA #16.
 
-const PRESUPUESTOS_INICIAL = [
-  {
-    id: 1, proyectoId: 1, fecha: '2026-04-15', margen: 25,
-    partidas: [
-      { concepto: 'MDF 18mm', cantidad: 8, precio: 145000, total: 1160000 },
-      { concepto: 'Mano de obra', cantidad: 80, precio: 35000, total: 2800000 },
-      { concepto: 'Herrajes y bisagras', cantidad: 1, precio: 850000, total: 850000 },
-      { concepto: 'Instalación', cantidad: 1, precio: 650000, total: 650000 },
-    ]
-  }
-];
+// PRESUPUESTOS_INICIAL eliminado: presupuestos ahora vive en Supabase (tablas
+// `presupuestos` + `presupuesto_items`) vía usePresupuestos. Ver NOTAS #16.
 
 // ============================================================
 // COMPONENTE PRINCIPAL
@@ -197,7 +189,14 @@ export default function JFClosetCocinas() {
     eliminar: eliminarCita,
     importar: importarCitas,
   } = useAgenda();
-  const [presupuestos, setPresupuestos] = useLocalStorage('jf_presupuestos_v3', PRESUPUESTOS_INICIAL);
+  // PRESUPUESTOS migrado a Supabase (cabecera + partidas, con caché offline).
+  const {
+    rows: presupuestos,
+    loading: presupuestosLoading,
+    guardarPartidas: guardarPartidasPresupuesto,
+    guardarMargen: guardarMargenPresupuesto,
+    importar: importarPresupuestos,
+  } = usePresupuestos();
 
   const showNotif = (msg, tipo = 'success') => {
     setNotif({ msg, tipo, id: uid() });
@@ -252,7 +251,7 @@ export default function JFClosetCocinas() {
         if (data.inventario) importarInventario(data.inventario).catch(() => showNotif('No se pudo importar inventario', 'error'));
         if (data.empleados) importarEmpleados(data.empleados).catch(() => showNotif('No se pudo importar empleados', 'error'));
         if (data.citas) importarCitas(data.citas).catch(() => showNotif('No se pudo importar citas', 'error'));
-        if (data.presupuestos) setPresupuestos(data.presupuestos);
+        if (data.presupuestos) importarPresupuestos(data.presupuestos).catch(() => showNotif('No se pudo importar presupuestos', 'error'));
         showNotif('Backup restaurado');
       } catch {
         showNotif('Error al leer el archivo', 'error');
@@ -612,7 +611,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'diseno3d' && <Diseno3D t={t} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'tareas' && <Tareas t={t} tareas={tareas} loading={tareasLoading} crearTarea={crearTarea} actualizarTarea={actualizarTarea} eliminarTarea={eliminarTarea} proyectos={proyectos} empleados={empleados} showNotif={showNotif} />}
           {activeModule === 'agenda' && <Agenda t={t} citas={citas} loading={citasLoading} crearCita={crearCita} actualizarCita={actualizarCita} eliminarCita={eliminarCita} proyectos={proyectos} showNotif={showNotif} />}
-          {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} actualizarProyecto={actualizarProyecto} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
+          {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} actualizarProyecto={actualizarProyecto} presupuestos={presupuestos} loading={presupuestosLoading} guardarPartidas={guardarPartidasPresupuesto} guardarMargen={guardarMargenPresupuesto} verUtilidad={puedeVerUtilidad(profile?.role)} showNotif={showNotif} />}
           {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
           {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} loading={empleadosLoading} crearEmpleado={crearEmpleado} actualizarEmpleado={actualizarEmpleado} eliminarEmpleado={eliminarEmpleado} proyectos={proyectos} showNotif={showNotif} />}
         </main>
@@ -2157,7 +2156,7 @@ function Agenda({ t, citas, loading, crearCita, actualizarCita, eliminarCita, pr
 // ============================================================
 // PRESUPUESTO (corregido y con vincular a proyecto)
 // ============================================================
-function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresupuestos, showNotif }) {
+function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, loading, guardarPartidas, guardarMargen, verUtilidad, showNotif }) {
   const [seleccionado, setSeleccionado] = useState(proyectos[0]?.id);
   const [showPartidaModal, setShowPartidaModal] = useState(false);
   const [editingPartida, setEditingPartida] = useState(null);
@@ -2167,44 +2166,52 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresup
     id: null, proyectoId: seleccionado, partidas: [], margen: 25, fecha: new Date().toISOString().slice(0, 10)
   };
 
+  // margen con estado local: edición fluida + persistencia en onBlur (no en
+  // cada tecla, para no machacar la DB). Se resincroniza al cambiar de proyecto.
+  const [margenLocal, setMargenLocal] = useState(presupuestoActual.margen);
+  useEffect(() => { setMargenLocal(presupuestoActual.margen); }, [seleccionado, presupuestoActual.id]);
+
   const proyecto = proyectos.find(p => p.id === seleccionado);
-  // CORRECCIÓN CRÍTICA: usar toNum() para evitar concatenación de strings
   const subtotal = presupuestoActual.partidas.reduce((s, p) => s + toNum(p.total), 0);
-  const total = subtotal * (1 + toNum(presupuestoActual.margen) / 100);
+  const total = subtotal * (1 + toNum(margenLocal) / 100);
   const rentabilidad = total > 0 ? ((total - subtotal) / total * 100) : 0;
 
-  const updatePresupuesto = (nuevasPartidas, nuevoMargen = presupuestoActual.margen) => {
-    const existe = presupuestos.find(p => p.proyectoId === seleccionado);
-    if (existe) {
-      setPresupuestos(presupuestos.map(p => p.proyectoId === seleccionado ? { ...p, partidas: nuevasPartidas, margen: toNum(nuevoMargen) } : p));
-    } else {
-      setPresupuestos([...presupuestos, { id: uid(), proyectoId: seleccionado, partidas: nuevasPartidas, margen: toNum(nuevoMargen), fecha: new Date().toISOString().slice(0, 10) }]);
-    }
-  };
-
-  const handleSavePartida = (data) => {
+  const handleSavePartida = async (data) => {
     const cantidad = toNum(data.cantidad);
     const precio = toNum(data.precio);
     const partidaCalc = { concepto: data.concepto, cantidad, precio, total: cantidad * precio };
-    let nuevas;
-    if (editingPartida !== null) {
-      nuevas = presupuestoActual.partidas.map((p, i) => i === editingPartida ? partidaCalc : p);
-      showNotif('Partida actualizada');
-    } else {
-      nuevas = [...presupuestoActual.partidas, partidaCalc];
-      showNotif('Partida agregada');
+    const nuevas = editingPartida !== null
+      ? presupuestoActual.partidas.map((p, i) => i === editingPartida ? partidaCalc : p)
+      : [...presupuestoActual.partidas, partidaCalc];
+    try {
+      await guardarPartidas(seleccionado, nuevas, margenLocal);
+      showNotif(editingPartida !== null ? 'Partida actualizada' : 'Partida agregada');
+      setShowPartidaModal(false);
+      setEditingPartida(null);
+    } catch (err) {
+      showNotif('No se pudo guardar: ' + (err.message || 'error'), 'error');
     }
-    updatePresupuesto(nuevas);
-    setShowPartidaModal(false);
-    setEditingPartida(null);
   };
 
   const handleDeletePartida = (idx) => {
-    confirm('Eliminar esta partida del presupuesto.',
-      () => { updatePresupuesto(presupuestoActual.partidas.filter((_, i) => i !== idx)); showNotif('Partida eliminada'); });
+    confirm('Eliminar esta partida del presupuesto.', async () => {
+      try {
+        await guardarPartidas(seleccionado, presupuestoActual.partidas.filter((_, i) => i !== idx), margenLocal);
+        showNotif('Partida eliminada');
+      } catch (err) {
+        showNotif('No se pudo eliminar: ' + (err.message || 'error'), 'error');
+      }
+    });
   };
 
-  // Aplicar al proyecto: actualiza el presupuesto del proyecto
+  const persistirMargen = async () => {
+    try {
+      await guardarMargen(seleccionado, margenLocal);
+    } catch (err) {
+      showNotif('No se pudo guardar el margen', 'error');
+    }
+  };
+
   const aplicarAlProyecto = () => {
     actualizarProyecto(seleccionado, { presupuesto: Math.round(total) }).catch(() => showNotif('No se pudo actualizar el proyecto', 'error'));
     showNotif('Total aplicado al proyecto');
@@ -2239,12 +2246,14 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresup
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <ConfirmDialog t={t} />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
-        <KPICard t={t} label="Total presupuestado" value={fmtCOPshort(totalGeneral)} change={`${proyectos.length} proyectos`} icon={DollarSign} accent="amber" />
-        <KPICard t={t} label="Subtotal actual" value={fmtCOPshort(subtotal)} change="Costes directos" icon={TrendingUp} accent="stone" />
-        <KPICard t={t} label="Total con margen" value={fmtCOPshort(total)} change={`Margen ${presupuestoActual.margen}%`} icon={Target} accent="blue" />
-        <KPICard t={t} label="Rentabilidad" value={`${rentabilidad.toFixed(1)}%`} change="Sobre venta" icon={Briefcase} accent="emerald" />
-      </div>
+      {verUtilidad && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
+          <KPICard t={t} label="Total presupuestado" value={fmtCOPshort(totalGeneral)} change={`${proyectos.length} proyectos`} icon={DollarSign} accent="amber" />
+          <KPICard t={t} label="Subtotal actual" value={fmtCOPshort(subtotal)} change="Costes directos" icon={TrendingUp} accent="stone" />
+          <KPICard t={t} label="Total con margen" value={fmtCOPshort(total)} change={`Margen ${margenLocal}%`} icon={Target} accent="blue" />
+          <KPICard t={t} label="Rentabilidad" value={`${rentabilidad.toFixed(1)}%`} change="Sobre venta" icon={Briefcase} accent="emerald" />
+        </div>
+      )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 20 }}>
         <Card t={t}>
@@ -2274,11 +2283,13 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresup
               <h3 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: t.text }}>{proyecto?.cliente}</h3>
               <p style={{ fontSize: 12, color: t.textMuted, margin: '4px 0 0' }}>{proyecto?.tipo}</p>
             </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <Btn variant="primary" size="sm" icon={Plus} onClick={() => { setEditingPartida(null); setShowPartidaModal(true); }}>Partida</Btn>
-              <Btn variant="whatsapp" size="sm" icon={Phone} onClick={enviarWA}>WhatsApp</Btn>
-              <Btn variant="outline" size="sm" icon={Download} onClick={exportar}>Exportar</Btn>
-            </div>
+            {verUtilidad && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <Btn variant="primary" size="sm" icon={Plus} onClick={() => { setEditingPartida(null); setShowPartidaModal(true); }}>Partida</Btn>
+                <Btn variant="whatsapp" size="sm" icon={Phone} onClick={enviarWA}>WhatsApp</Btn>
+                <Btn variant="outline" size="sm" icon={Download} onClick={exportar}>Exportar</Btn>
+              </div>
+            )}
           </div>
 
           <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: 14 }}>
@@ -2286,9 +2297,9 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresup
               <tr style={{ borderBottom: `2px solid ${t.border}` }}>
                 <th style={{ textAlign: 'left', padding: '10px 0', fontSize: 10, color: t.textMuted, textTransform: 'uppercase', fontWeight: 700 }}>Concepto</th>
                 <th style={{ textAlign: 'right', padding: '10px 0', fontSize: 10, color: t.textMuted, textTransform: 'uppercase', fontWeight: 700 }}>Cant.</th>
-                <th style={{ textAlign: 'right', padding: '10px 0', fontSize: 10, color: t.textMuted, textTransform: 'uppercase', fontWeight: 700 }}>Precio</th>
-                <th style={{ textAlign: 'right', padding: '10px 0', fontSize: 10, color: t.textMuted, textTransform: 'uppercase', fontWeight: 700 }}>Total</th>
-                <th></th>
+                {verUtilidad && <th style={{ textAlign: 'right', padding: '10px 0', fontSize: 10, color: t.textMuted, textTransform: 'uppercase', fontWeight: 700 }}>Precio</th>}
+                {verUtilidad && <th style={{ textAlign: 'right', padding: '10px 0', fontSize: 10, color: t.textMuted, textTransform: 'uppercase', fontWeight: 700 }}>Total</th>}
+                {verUtilidad && <th></th>}
               </tr>
             </thead>
             <tbody>
@@ -2296,21 +2307,25 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresup
                 <tr key={i} style={{ borderBottom: `1px solid ${t.borderLight}` }}>
                   <td style={{ padding: '12px 0', fontSize: 13, color: t.text }}>{p.concepto}</td>
                   <td style={{ textAlign: 'right', fontSize: 13, color: t.text }}>{p.cantidad}</td>
-                  <td style={{ textAlign: 'right', fontSize: 12.5, color: t.textMuted }}>{fmtCOP(p.precio)}</td>
-                  <td style={{ textAlign: 'right', fontSize: 13, fontWeight: 700, color: t.text }}>{fmtCOP(p.total)}</td>
-                  <td style={{ textAlign: 'right' }}>
-                    <button onClick={() => { setEditingPartida(i); setShowPartidaModal(true); }} style={iconBtnStyle(t.textMuted, t.bgAlt)}><Edit2 size={13} /></button>
-                    <button onClick={() => handleDeletePartida(i)} style={iconBtnStyle('#dc2626', '#fee2e2')}><Trash2 size={13} /></button>
-                  </td>
+                  {verUtilidad && <td style={{ textAlign: 'right', fontSize: 12.5, color: t.textMuted }}>{fmtCOP(p.precio)}</td>}
+                  {verUtilidad && <td style={{ textAlign: 'right', fontSize: 13, fontWeight: 700, color: t.text }}>{fmtCOP(p.total)}</td>}
+                  {verUtilidad && (
+                    <td style={{ textAlign: 'right' }}>
+                      <button onClick={() => { setEditingPartida(i); setShowPartidaModal(true); }} style={iconBtnStyle(t.textMuted, t.bgAlt)}><Edit2 size={13} /></button>
+                      <button onClick={() => handleDeletePartida(i)} style={iconBtnStyle('#dc2626', '#fee2e2')}><Trash2 size={13} /></button>
+                    </td>
+                  )}
                 </tr>
               ))}
               {presupuestoActual.partidas.length === 0 && (
-                <tr><td colSpan="5" style={{ textAlign: 'center', padding: 32, color: t.textSubtle, fontSize: 13 }}>Aún no hay partidas. Agrega la primera.</td></tr>
+                <tr><td colSpan={verUtilidad ? 5 : 2} style={{ textAlign: 'center', padding: 32, color: t.textSubtle, fontSize: 13 }}>
+                  {loading ? 'Cargando presupuesto…' : (verUtilidad ? 'Aún no hay partidas. Agrega la primera.' : 'Sin partidas.')}
+                </td></tr>
               )}
             </tbody>
           </table>
 
-          {presupuestoActual.partidas.length > 0 && (
+          {verUtilidad && presupuestoActual.partidas.length > 0 && (
             <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '14px 0', borderTop: `2px solid ${t.border}` }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
@@ -2320,11 +2335,12 @@ function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresup
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13 }}>
                   <span style={{ color: t.textMuted }}>Margen</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input type="number" min="0" max="200" value={presupuestoActual.margen}
-                      onChange={e => updatePresupuesto(presupuestoActual.partidas, e.target.value)}
+                    <input type="number" min="0" max="200" value={margenLocal}
+                      onChange={e => setMargenLocal(e.target.value)}
+                      onBlur={persistirMargen}
                       style={{ width: 60, padding: '4px 8px', border: `1px solid ${t.border}`, borderRadius: 6, textAlign: 'right', fontSize: 12, background: t.bg, color: t.text }} />
                     <span style={{ color: t.textMuted }}>%</span>
-                    <span style={{ color: t.text, minWidth: 100, textAlign: 'right' }}>{fmtCOP(subtotal * toNum(presupuestoActual.margen) / 100)}</span>
+                    <span style={{ color: t.text, minWidth: 100, textAlign: 'right' }}>{fmtCOP(subtotal * toNum(margenLocal) / 100)}</span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 800, paddingTop: 10, borderTop: `1px solid ${t.borderLight}` }}>

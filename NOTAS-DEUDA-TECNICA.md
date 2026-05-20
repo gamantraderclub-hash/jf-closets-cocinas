@@ -155,3 +155,9 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - Al migrar Agenda: cliente por dedup (mismo `resolverCliente` que Proyectos, extraído a `lib/clientes.js`), `proyecto` = uuid, `notas`↔`descripcion`, `titulo` (NOT NULL) sintetizado de tipo+cliente.
 - `fecha` (YYYY-MM-DD) + `hora` (HH:MM) de la UI se combinan en `fecha_inicio` (timestamptz) y se separan al leer por slice de string. Se tratan como "hora de pared" (sin matemática de zona horaria); round-trips bien porque lectura y escritura usan la misma convención naive.
 - **Fix futuro:** si se usan recordatorios reales basados en el instante, revisar zona horaria (Colombia UTC-5). `fecha_fin` no se usa (la UI solo maneja hora de inicio).
+
+### 22. Presupuestos: reemplazo total de partidas + gating de costo/utilidad por rol
+- parent (`presupuestos`, 1 por proyecto) + children (`presupuesto_items`). Al guardar partidas se **borran y reinsertan todas** (la UI pasa el array entero). El margen se persiste solo (header) en `onBlur`, no por tecla, para no machacar la DB.
+- `fecha` del presupuesto = `created_at` (no hay columna fecha aparte). `costo_unitario` de items queda en 0 (la UI no separa costo de precio: el "precio" de la partida ES el coste). subtotal/total/utilidad se calculan y se guardan en la cabecera.
+- **ROL (resuelve lo postergado de Fase 2):** para no-admin (`puedeVerUtilidad=false`) se ocultan KPIs financieros, columnas precio/total de partidas, subtotal/margen/total/rentabilidad y los botones Partida/WhatsApp/Exportar. El empleado ve solo concepto+cantidad, read-only.
+- **Alternativa:** si se prefiere ocultar Presupuesto entero a empleados, agregar `'presupuesto'` a `MODULOS_SOLO_ADMIN` en `config/permisos.js` (1 línea).
