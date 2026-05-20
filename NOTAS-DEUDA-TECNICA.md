@@ -138,3 +138,10 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - **Detalle:** la app calcula la nómina al vuelo (`salario_base` + `horasExtra` × valor hora) y NO persiste corridas de pago. Al migrar empleados (Fase 4), `horasMes`/`horasExtra`/`proyectoActual` no tienen columna en la tabla `empleados`, así que se guardan en `empleados.notas` como JSON (la UI no usa `notas` para empleados, es seguro). La tabla `nomina` del schema queda sin uso por ahora.
 - **Fix futuro:** si José quiere historial de pagos, modelar corridas en la tabla `nomina` (periodo, dias_trabajados, horas_extra, total_pagar, estado) y sacar las horas del JSON. Es cambio de modelo + UI, no solo migración.
 - **Cuándo:** cuando se pida historial/recibos de nómina, no antes.
+
+### 19. Proyectos: columnas app-específicas, clientes con dedup, abonos diferido
+- **Decisión (2026-05-20, aprobada por Jordy):** al migrar Proyectos (hub) se agregaron 3 columnas a `proyectos` (`avance`, `coste_real`, `abonado`) que el schema original no tenía. No se pudieron stashear en `notas` porque ahí `notas` SÍ lo usa el usuario.
+- **Clientes con dedup:** find-or-create por nombre (ilike, case-insensitive); teléfono/dirección viven en `clientes`. Caveat: dos clientes distintos con el MISMO nombre se fusionarían. Para el volumen del negocio es aceptable; si molesta, dedup por nombre+teléfono.
+- **`abonado` como columna (lump-sum)**, como lo edita la UI. La tabla `abonos` (pagos individuales) y la vista `proyectos_con_saldo` quedan SIN uso. Fix futuro: registrar abonos individuales y derivar el saldo de la vista si se quiere historial de pagos.
+- **`proyectos.nombre`** es NOT NULL y la UI no tiene ese campo: se sintetiza del tipo.
+- **`created_by`** se deja NULL (la RLS no lo exige). Si se quiere auditoría de autoría, setear al usuario actual al crear.

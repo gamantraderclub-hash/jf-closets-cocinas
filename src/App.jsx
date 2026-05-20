@@ -19,6 +19,7 @@ import { useAuth } from './contexts/AuthContext';
 import { filtrarNavItems, ETIQUETA_ROL } from './config/permisos';
 import { useTablaSupabase } from './lib/useTablaSupabase';
 import { invFromDB, invToDB, empFromDB, empToDB } from './lib/mapeos';
+import { useProyectos } from './lib/useProyectos';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -88,12 +89,8 @@ function useLocalStorage(key, defaultValue) {
 // ============================================================
 // DATOS INICIALES (números reales en COP)
 // ============================================================
-const PROYECTOS_INICIAL = [
-  { id: 1, cliente: 'Familia Mendoza', tipo: 'Cocina integral', estado: 'En proceso', avance: 65, presupuesto: 12500000, costeReal: 7800000, abonado: 6250000, fechaEntrega: '2026-05-15', telefono: '300 123 4567', direccion: 'Pereira, Centro', notas: 'Cocina con isla central, mesón en cuarzo' },
-  { id: 2, cliente: 'Carlos Vargas', tipo: 'Closet vestidor', estado: 'Diseño', avance: 25, presupuesto: 6200000, costeReal: 0, abonado: 1500000, fechaEntrega: '2026-06-30', telefono: '301 234 5678', direccion: 'Dosquebradas', notas: 'Diseño en melamina blanca con luces LED' },
-  { id: 3, cliente: 'Hotel Marina', tipo: 'Cocinetas 12 hab', estado: 'En proceso', avance: 80, presupuesto: 62000000, costeReal: 41500000, abonado: 50000000, fechaEntrega: '2026-05-08', telefono: '302 345 6789', direccion: 'La Virginia', notas: 'Entrega por fases, 6 habitaciones primero' },
-  { id: 4, cliente: 'Casa Rivera', tipo: 'Closet matrimonial', estado: 'Terminado', avance: 100, presupuesto: 5800000, costeReal: 3900000, abonado: 5800000, fechaEntrega: '2026-04-20', telefono: '303 456 7890', direccion: 'Pereira, Pinares', notas: 'Entregado y cobrado' },
-];
+// PROYECTOS_INICIAL eliminado: proyectos ahora vive en Supabase (tabla
+// `proyectos` + `clientes`) vía useProyectos. Ver NOTAS-DEUDA-TECNICA #16.
 
 const TAREAS_INICIAL = [
   { id: 1, titulo: 'Cortar tableros cocina Mendoza', asignado: 'Carlos Ramírez', estado: 'pendiente', proyecto: 1, prioridad: 'alta', fecha: '2026-05-02' },
@@ -140,7 +137,17 @@ export default function JFClosetCocinas() {
 
   const { profile, signOut } = useAuth();
 
-  const [proyectos, setProyectos] = useLocalStorage('jf_proyectos_v3', PROYECTOS_INICIAL);
+  // PROYECTOS migrado a Supabase (hub: proyectos + clientes con dedup).
+  // `proyectos` es un array shape UI (cliente/telefono/presupuesto/abonado/...)
+  // así que Dashboard, Tareas, Agenda, Despiece, etc. no cambian.
+  const {
+    rows: proyectos,
+    loading: proyectosLoading,
+    crear: crearProyecto,
+    actualizar: actualizarProyecto,
+    eliminar: eliminarProyecto,
+    importar: importarProyectos,
+  } = useProyectos();
   const [tareas, setTareas] = useLocalStorage('jf_tareas_v3', TAREAS_INICIAL);
   // INVENTARIO migrado a Supabase (con caché offline). `inventario` sigue
   // siendo un array en shape UI, así Dashboard/búsqueda/alertas no cambian.
@@ -224,7 +231,7 @@ export default function JFClosetCocinas() {
     reader.onload = (ev) => {
       try {
         const data = JSON.parse(ev.target.result);
-        if (data.proyectos) setProyectos(data.proyectos);
+        if (data.proyectos) importarProyectos(data.proyectos).catch(() => showNotif('No se pudo importar proyectos', 'error'));
         if (data.tareas) setTareas(data.tareas);
         if (data.inventario) importarInventario(data.inventario).catch(() => showNotif('No se pudo importar inventario', 'error'));
         if (data.empleados) importarEmpleados(data.empleados).catch(() => showNotif('No se pudo importar empleados', 'error'));
@@ -581,7 +588,7 @@ export default function JFClosetCocinas() {
 
         <main style={{ flex: 1, overflowY: 'auto', padding: 24, background: t.bg }}>
           {activeModule === 'dashboard' && <Dashboard t={t} proyectos={proyectos} tareas={tareas} inventario={inventario} citas={citas} alertas={alertas} setActiveModule={setActiveModule} />}
-          {activeModule === 'proyectos' && <Proyectos t={t} proyectos={proyectos} setProyectos={setProyectos} showNotif={showNotif} />}
+          {activeModule === 'proyectos' && <Proyectos t={t} proyectos={proyectos} loading={proyectosLoading} crearProyecto={crearProyecto} actualizarProyecto={actualizarProyecto} eliminarProyecto={eliminarProyecto} showNotif={showNotif} />}
           {activeModule === 'contratos' && <Contratos t={t} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'asistente' && <AsistenteIA t={t} showNotif={showNotif} />}
           {activeModule === 'calculadora' && <Calculadora t={t} showNotif={showNotif} />}
@@ -589,7 +596,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'diseno3d' && <Diseno3D t={t} proyectos={proyectos} showNotif={showNotif} />}
           {activeModule === 'tareas' && <Tareas t={t} tareas={tareas} setTareas={setTareas} proyectos={proyectos} empleados={empleados} showNotif={showNotif} />}
           {activeModule === 'agenda' && <Agenda t={t} citas={citas} setCitas={setCitas} proyectos={proyectos} showNotif={showNotif} />}
-          {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} setProyectos={setProyectos} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
+          {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} actualizarProyecto={actualizarProyecto} presupuestos={presupuestos} setPresupuestos={setPresupuestos} showNotif={showNotif} />}
           {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
           {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} loading={empleadosLoading} crearEmpleado={crearEmpleado} actualizarEmpleado={actualizarEmpleado} eliminarEmpleado={eliminarEmpleado} proyectos={proyectos} showNotif={showNotif} />}
         </main>
@@ -1176,7 +1183,7 @@ function Dashboard({ t, proyectos, tareas, inventario, citas, alertas, setActive
 // ============================================================
 // PROYECTOS (con abonado, saldo, costeReal)
 // ============================================================
-function Proyectos({ t, proyectos, setProyectos, showNotif }) {
+function Proyectos({ t, proyectos, loading, crearProyecto, actualizarProyecto, eliminarProyecto, showNotif }) {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
   const [filtro, setFiltro] = useState('');
@@ -1185,28 +1192,40 @@ function Proyectos({ t, proyectos, setProyectos, showNotif }) {
 
   const tiposProyecto = ['Cocina integral', 'Closet vestidor', 'Closet matrimonial', 'Cocina + Isla', 'Mueble TV', 'Baño / vanity', 'Cocineta hotel', 'Otro'];
 
-  const handleSave = (data) => {
+  const handleSave = async (data) => {
     const cleaned = {
-      ...data,
+      cliente: data.cliente, telefono: data.telefono, direccion: data.direccion,
+      tipo: data.tipo, estado: data.estado, notas: data.notas,
+      fechaEntrega: data.fechaEntrega,
       presupuesto: toNum(data.presupuesto),
       costeReal: toNum(data.costeReal),
       abonado: toNum(data.abonado),
-      avance: Math.min(100, Math.max(0, toNum(data.avance)))
+      avance: Math.min(100, Math.max(0, toNum(data.avance))),
     };
-    if (editing) {
-      setProyectos(proyectos.map(p => p.id === editing.id ? { ...editing, ...cleaned } : p));
-      showNotif('Proyecto actualizado');
-    } else {
-      setProyectos([...proyectos, { id: uid(), ...cleaned }]);
-      showNotif('Proyecto creado');
+    try {
+      if (editing) {
+        await actualizarProyecto(editing.id, cleaned);
+        showNotif('Proyecto actualizado');
+      } else {
+        await crearProyecto(cleaned);
+        showNotif('Proyecto creado');
+      }
+      setShowModal(false);
+      setEditing(null);
+    } catch (err) {
+      showNotif('No se pudo guardar: ' + (err.message || 'error'), 'error');
     }
-    setShowModal(false);
-    setEditing(null);
   };
 
   const handleDelete = (p) => {
-    confirm(`Eliminar proyecto "${p.cliente}". Esta acción no se puede deshacer.`,
-      () => { setProyectos(proyectos.filter(x => x.id !== p.id)); showNotif('Proyecto eliminado'); });
+    confirm(`Eliminar proyecto "${p.cliente}". Esta acción no se puede deshacer.`, async () => {
+      try {
+        await eliminarProyecto(p.id);
+        showNotif('Proyecto eliminado');
+      } catch (err) {
+        showNotif('No se pudo eliminar: ' + (err.message || 'error'), 'error');
+      }
+    });
   };
 
   const compartirProyecto = (p) => {
@@ -1308,7 +1327,12 @@ function Proyectos({ t, proyectos, setProyectos, showNotif }) {
                   </tr>
                 );
               })}
-              {filtrados.length === 0 && (
+              {loading && proyectos.length === 0 && (
+                <tr><td colSpan="8" style={{ padding: 40, textAlign: 'center', color: t.textSubtle, fontSize: 13 }}>
+                  Cargando proyectos…
+                </td></tr>
+              )}
+              {!loading && filtrados.length === 0 && (
                 <tr><td colSpan="8" style={{ padding: 40, textAlign: 'center', color: t.textSubtle, fontSize: 13 }}>
                   No hay proyectos {filtro && 'que coincidan con la búsqueda'}
                 </td></tr>
@@ -2086,7 +2110,7 @@ function Agenda({ t, citas, setCitas, proyectos, showNotif }) {
 // ============================================================
 // PRESUPUESTO (corregido y con vincular a proyecto)
 // ============================================================
-function Presupuesto({ t, proyectos, setProyectos, presupuestos, setPresupuestos, showNotif }) {
+function Presupuesto({ t, proyectos, actualizarProyecto, presupuestos, setPresupuestos, showNotif }) {
   const [seleccionado, setSeleccionado] = useState(proyectos[0]?.id);
   const [showPartidaModal, setShowPartidaModal] = useState(false);
   const [editingPartida, setEditingPartida] = useState(null);
@@ -2135,7 +2159,7 @@ function Presupuesto({ t, proyectos, setProyectos, presupuestos, setPresupuestos
 
   // Aplicar al proyecto: actualiza el presupuesto del proyecto
   const aplicarAlProyecto = () => {
-    setProyectos(proyectos.map(p => p.id === seleccionado ? { ...p, presupuesto: Math.round(total) } : p));
+    actualizarProyecto(seleccionado, { presupuesto: Math.round(total) }).catch(() => showNotif('No se pudo actualizar el proyecto', 'error'));
     showNotif('Total aplicado al proyecto');
   };
 

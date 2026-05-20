@@ -79,3 +79,55 @@ export function empToDB(ui) {
   }
   return out;
 }
+
+// -------- PROYECTOS --------
+// La UI usa 3 estados; el schema usa un enum de 5. Mapeamos en ambos sentidos.
+const ESTADO_UI_A_DB = {
+  'Diseño': 'cotizacion',
+  'En proceso': 'en_proceso',
+  'Terminado': 'completado',
+};
+const ESTADO_DB_A_UI = {
+  cotizacion: 'Diseño',
+  aprobado: 'En proceso',
+  en_proceso: 'En proceso',
+  completado: 'Terminado',
+  cancelado: 'Terminado',
+};
+export const estadoToDB = (ui) => ESTADO_UI_A_DB[ui] || 'cotizacion';
+export const estadoFromDB = (db) => ESTADO_DB_A_UI[db] || 'Diseño';
+
+// Recibe una fila de proyectos con el cliente embebido (join).
+export function proyFromDB(row) {
+  const c = row.cliente || {};
+  return {
+    id: row.id,
+    cliente: c.nombre || '',
+    telefono: c.telefono || '',
+    direccion: c.direccion || '',
+    cliente_id: row.cliente_id || null,
+    tipo: row.tipo || '',
+    estado: estadoFromDB(row.estado),
+    avance: num(row.avance),
+    presupuesto: num(row.valor_total),
+    costeReal: num(row.coste_real),
+    abonado: num(row.abonado),
+    fechaEntrega: row.fecha_entrega_estimada || '',
+    notas: row.notas || '',
+  };
+}
+
+// Mapea los campos NO-cliente de un objeto UI (parcial) a columnas de proyectos.
+// El cliente_id lo resuelve el hook (find-or-create), no este mapeo.
+export function proyCamposToDB(ui) {
+  const out = {};
+  if (ui.tipo !== undefined) out.tipo = ui.tipo;
+  if (ui.notas !== undefined) out.notas = ui.notas;
+  if (ui.estado !== undefined) out.estado = estadoToDB(ui.estado);
+  if (ui.avance !== undefined) out.avance = Math.round(num(ui.avance));
+  if (ui.presupuesto !== undefined) out.valor_total = num(ui.presupuesto);
+  if (ui.costeReal !== undefined) out.coste_real = num(ui.costeReal);
+  if (ui.abonado !== undefined) out.abonado = num(ui.abonado);
+  if (ui.fechaEntrega !== undefined) out.fecha_entrega_estimada = ui.fechaEntrega || null;
+  return out;
+}
