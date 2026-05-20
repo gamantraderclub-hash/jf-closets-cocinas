@@ -25,6 +25,7 @@ import { usePresupuestos } from './lib/usePresupuestos';
 import { Capacitor } from '@capacitor/core';
 import { Camera as CapCamera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { useIsMobile } from './lib/useIsMobile';
+import { Usuarios } from './components/Usuarios';
 
 // ============================================================
 // UTILIDADES (todas con conversión segura a número)
@@ -222,6 +223,7 @@ export default function JFClosetCocinas() {
     { id: 'tareas', label: 'Tareas', icon: MessageSquare, group: 'operativa' },
     { id: 'inventario', label: 'Inventario', icon: Package, group: 'operativa' },
     { id: 'nomina', label: 'Nómina', icon: Users, group: 'operativa' },
+    { id: 'usuarios', label: 'Usuarios', icon: Settings, group: 'operativa' },
     { id: 'despiece', label: 'Despiece', icon: Scissors, group: 'tecnica' },
     { id: 'diseno3d', label: 'Diseño 3D', icon: Box, group: 'tecnica' },
   ];
@@ -645,6 +647,7 @@ export default function JFClosetCocinas() {
           {activeModule === 'presupuesto' && <Presupuesto t={t} proyectos={proyectos} actualizarProyecto={actualizarProyecto} presupuestos={presupuestos} loading={presupuestosLoading} guardarPartidas={guardarPartidasPresupuesto} guardarMargen={guardarMargenPresupuesto} verUtilidad={puedeVerUtilidad(profile?.role)} showNotif={showNotif} />}
           {activeModule === 'inventario' && <Inventario t={t} inventario={inventario} loading={inventarioLoading} crearMaterial={crearMaterial} actualizarMaterial={actualizarMaterial} eliminarMaterial={eliminarMaterial} showNotif={showNotif} />}
           {activeModule === 'nomina' && <Nomina t={t} empleados={empleados} loading={empleadosLoading} crearEmpleado={crearEmpleado} actualizarEmpleado={actualizarEmpleado} eliminarEmpleado={eliminarEmpleado} proyectos={proyectos} showNotif={showNotif} />}
+          {activeModule === 'usuarios' && <Usuarios t={t} showNotif={showNotif} />}
         </main>
       </div>
     </div>

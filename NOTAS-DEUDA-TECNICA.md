@@ -192,3 +192,18 @@ Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hot
 - **Push notifications:** NO cableadas. `@capacitor/push-notifications` necesita proyecto Firebase/FCM + `google-services.json`. Pendiente; documentar el setup cuando se quiera (recordatorios de agenda).
 - **Logo del splash:** falta poner el logo en los recursos Android (con `@capacitor/assets` o manual en Android Studio). Hoy el splash es solo el color de marca.
 - **Caché offline:** sigue en `localStorage` (funciona en el WebView). Se podría migrar a `@capacitor/preferences` para persistencia más robusta en Android, pero no es necesario.
+
+---
+
+## Responsive móvil + módulo de Usuarios — 2026-05-20
+
+### 26. Módulo Usuarios (admin) — onboarding del equipo
+- Se agregó `src/components/Usuarios.jsx` (módulo admin-only en `MODULOS_SOLO_ADMIN`): José genera **códigos de invitación** (con rol), ve los usuarios registrados y les cambia el **rol** o el **activo**. Resuelve el hueco de que no había forma de invitar/aprobar empleados sin SQL manual.
+- Las RLS (`profiles_admin_all`, `invitations_admin` = `is_admin()`) permiten estas operaciones desde el cliente con la sesión de José. Validado por API.
+- El empleado canjea el código en LoginScreen → "Tengo un código" (RPC `redeem_invitation` ya existente).
+- **Caveat:** un admin podría cambiar el rol del owner o desactivarse a sí mismo (no hay guardas). Para 6 usuarios internos es aceptable; si molesta, agregar validación.
+
+### 27. Responsive móvil (hook useIsMobile)
+- `src/lib/useIsMobile.js` (estilos inline no se pueden sobreescribir con media queries CSS, así que se decide en JS por ancho <768px).
+- Sidebar → drawer con botón ☰ + backdrop en móvil; grids de 2 columnas y Kanban → 1 columna; padding/buscador ajustados. Escritorio sin cambios.
+- Posibles refinamientos pendientes según feedback en dispositivo: tablas anchas (scroll horizontal), tamaños de fuente, padding de modales.

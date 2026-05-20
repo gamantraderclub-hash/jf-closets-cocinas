@@ -8,7 +8,7 @@
 
 // Módulos (ids de navItems) que SOLO ven owner/admin.
 // El resto de módulos los ve cualquier usuario activo.
-export const MODULOS_SOLO_ADMIN = ['nomina', 'contratos', 'calculadora'];
+export const MODULOS_SOLO_ADMIN = ['nomina', 'contratos', 'calculadora', 'usuarios'];
 
 // Resumen declarativo (lo que pedía el plan como VISIBILIDAD_POR_ROL).
 export const VISIBILIDAD_POR_ROL = {
