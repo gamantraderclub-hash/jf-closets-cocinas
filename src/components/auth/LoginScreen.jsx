@@ -1,21 +1,22 @@
 // ============================================================
 // LoginScreen — ingreso a la app
 // ============================================================
+// Solo NOMBRE + contraseña. No se pide ni se muestra email: el nombre
+// se convierte por debajo a un email sintético (ver lib/usuario.js).
 // Dos vías:
-//  1) Iniciar sesión: email + contraseña, o "Continuar con Google".
-//  2) Código de invitación: crea la cuenta y canjea el código en un paso.
-// Estilo Tailwind (stone/amber) + tipografía global Plus Jakarta Sans.
+//   1) Iniciar sesión / crear cuenta (José y cualquiera sin código).
+//   2) Código de invitación: crea la cuenta y canjea el código en un paso.
 // Tras un login exitoso, AuthContext actualiza la sesión y ProtectedRoute
 // muestra la app — no hace falta navegación manual.
 // ============================================================
 
 import { useState } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
+import { usuarioAEmail } from '../../lib/usuario';
 import logoImg from '../../logo_original.png';
 
 export default function LoginScreen() {
-  const { signInWithPassword, signInWithGoogle, signUp, redeemInvitation, refrescarProfile } =
-    useAuth();
+  const { signInWithPassword, signUp, redeemInvitation, refrescarProfile } = useAuth();
 
   const [tab, setTab] = useState('login'); // 'login' | 'invite'
   const [loading, setLoading] = useState(false);
@@ -23,49 +24,39 @@ export default function LoginScreen() {
 
   // login / registro sin código
   const [modo, setModo] = useState('signin'); // 'signin' | 'signup'
-  const [email, setEmail] = useState('');
+  const [usuario, setUsuario] = useState(''); // signin: usuario para entrar
+  const [nombreLogin, setNombreLogin] = useState(''); // signup: nombre = usuario
   const [password, setPassword] = useState('');
-  const [nombreLogin, setNombreLogin] = useState('');
 
   // invitación
   const [code, setCode] = useState('');
   const [nombre, setNombre] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
   const [invitePassword, setInvitePassword] = useState('');
 
   async function handleLogin(e) {
     e.preventDefault();
     setError('');
     setLoading(true);
+
     if (modo === 'signup') {
       // Registro sin código: la cuenta queda como 'lectura' (trigger
       // handle_new_user) y ProtectedRoute muestra "pendiente de aprobación"
-      // hasta que un admin la promueva. Es la vía de alta de José.
+      // hasta que un admin la promueva.
       if (!nombreLogin.trim()) {
         setLoading(false);
         setError('Ingresá tu nombre.');
         return;
       }
-      const { error } = await signUp(email.trim(), password, nombreLogin.trim());
+      const { error } = await signUp(usuarioAEmail(nombreLogin), password, nombreLogin.trim());
       setLoading(false);
       if (error) setError(traducirError(error.message));
       return;
     }
-    const { error } = await signInWithPassword(email.trim(), password);
+
+    const { error } = await signInWithPassword(usuarioAEmail(usuario), password);
     setLoading(false);
     if (error) setError(traducirError(error.message));
     // si OK: onAuthStateChange dispara el re-render hacia la app
-  }
-
-  async function handleGoogle() {
-    setError('');
-    setLoading(true);
-    const { error } = await signInWithGoogle();
-    if (error) {
-      setLoading(false);
-      setError(traducirError(error.message));
-    }
-    // si OK: redirige al flujo OAuth de Google
   }
 
   async function handleInvite(e) {
@@ -79,7 +70,7 @@ export default function LoginScreen() {
 
     // 1) Crear la cuenta (el trigger crea un profile con rol 'lectura').
     const { error: signUpError } = await signUp(
-      inviteEmail.trim(),
+      usuarioAEmail(nombre),
       invitePassword,
       nombre.trim()
     );
@@ -140,25 +131,27 @@ export default function LoginScreen() {
 
           {tab === 'login' ? (
             <form onSubmit={handleLogin} className="space-y-4">
-              {modo === 'signup' && (
+              {modo === 'signin' ? (
                 <input
                   type="text"
                   className={inputCls}
-                  placeholder="Tu nombre"
+                  placeholder="Usuario (tu nombre)"
+                  value={usuario}
+                  onChange={(e) => setUsuario(e.target.value)}
+                  autoComplete="username"
+                  required
+                />
+              ) : (
+                <input
+                  type="text"
+                  className={inputCls}
+                  placeholder="Nombre completo"
                   value={nombreLogin}
                   onChange={(e) => setNombreLogin(e.target.value)}
+                  autoComplete="name"
                   required
                 />
               )}
-              <input
-                type="email"
-                className={inputCls}
-                placeholder="Correo electrónico"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                required
-              />
               <input
                 type="password"
                 className={inputCls}
@@ -183,21 +176,6 @@ export default function LoginScreen() {
                   ? '¿Primera vez? Crear una cuenta'
                   : '¿Ya tenés cuenta? Iniciar sesión'}
               </button>
-
-              <div className="flex items-center gap-3 py-1">
-                <span className="h-px flex-1 bg-stone-700" />
-                <span className="text-xs text-stone-500">o</span>
-                <span className="h-px flex-1 bg-stone-700" />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleGoogle}
-                disabled={loading}
-                className="w-full rounded-xl border border-stone-600 bg-stone-50 px-4 py-3 font-semibold text-stone-800 transition hover:bg-white disabled:opacity-60"
-              >
-                Continuar con Google
-              </button>
             </form>
           ) : (
             <form onSubmit={handleInvite} className="space-y-4">
@@ -215,15 +193,7 @@ export default function LoginScreen() {
                 placeholder="Tu nombre"
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
-                required
-              />
-              <input
-                type="email"
-                className={inputCls}
-                placeholder="Correo electrónico"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                autoComplete="email"
+                autoComplete="name"
                 required
               />
               <input
@@ -272,11 +242,9 @@ function TabBtn({ activo, onClick, children }) {
 // Traduce los mensajes de error más comunes de Supabase al español.
 function traducirError(msg = '') {
   const m = msg.toLowerCase();
-  if (m.includes('invalid login credentials')) return 'Correo o contraseña incorrectos.';
-  if (m.includes('email not confirmed')) return 'Tenés que confirmar tu correo primero.';
-  if (m.includes('user already registered')) return 'Ese correo ya tiene una cuenta. Iniciá sesión.';
+  if (m.includes('invalid login credentials')) return 'Usuario o contraseña incorrectos.';
+  if (m.includes('user already registered')) return 'Ese usuario ya tiene una cuenta. Iniciá sesión.';
   if (m.includes('password should be at least')) return 'La contraseña es muy corta (mínimo 6 caracteres).';
-  if (m.includes('provider is not enabled') || m.includes('oauth')) return 'El inicio con Google no está habilitado todavía.';
   if (m.includes('rate limit')) return 'Demasiados intentos. Esperá un momento.';
   return msg || 'Ocurrió un error. Intentá de nuevo.';
 }

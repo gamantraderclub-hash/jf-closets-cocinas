@@ -125,6 +125,11 @@ El schema se aplicó por primera vez en `gggyklmjtantpoocsnce` vía MCP (ver ite
 
 Jordy confirmó que la data en la app de José es **demo** (Familia Mendoza, Hotel Marina, etc.), no datos reales. Decisión: **NO se importa nada** — la DB de Supabase arranca limpia y José carga sus datos reales en el sistema nuevo. El método de import elegido (vía MCP, sin service-role key) queda anotado por si en el futuro hay que migrar datos reales.
 
+### 17. Login por nombre vía email sintético — colisión de nombres
+- **Decisión (2026-05-20):** los usuarios entran solo con NOMBRE + contraseña, sin email a la vista. El nombre se convierte a un email sintético estable en `lib/usuario.js` (`usuarioAEmail`): "Jose Ferney" → `jose.ferney@jfclosets.app` (dominio `DOMINIO_INTERNO`). El "confirmar email" está desactivado, así que el email no necesita existir. Se quitó el botón de Google del login.
+- **Caveat:** si dos usuarios tienen el MISMO nombre normalizado (ej. dos "Carlos Gómez"), colisionan en el mismo email sintético y el segundo registro falla. Para 6 usuarios internos es improbable; si pasa, agregar apellido/sufijo al nombre. Volverlo robusto (sufijo automático) solo si hace falta.
+- José (owner) fue **sembrado directo por SQL** (auth.users + auth.identities + profile owner), no por la app, para el bootstrap inicial. Login: usuario "Jose Ferney".
+
 ### 16. Quitar las constantes de data demo en Fase 4
 - **Detalle:** `App.jsx` siembra `PROYECTOS_INICIAL`, `TAREAS_INICIAL`, `INVENTARIO_INICIAL`, `EMPLEADOS_INICIAL`, `CITAS_INICIAL`, `PRESUPUESTOS_INICIAL` como defaults de `useLocalStorage`. Al migrar cada módulo a Supabase hay que reemplazar esos defaults por estado vacío (`[]`) para que la app muestre el vacío real de Supabase y no datos falsos.
 - **Cuándo:** durante la migración de cada módulo en Fase 4 (no antes, para no romper la app mientras tanto).
