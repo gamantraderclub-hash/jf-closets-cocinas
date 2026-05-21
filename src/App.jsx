@@ -600,7 +600,7 @@ export default function JFClosetCocinas() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: isMobile ? 'none' : 'flex', alignItems: 'center', gap: 12 }}>
             <div style={{ position: 'relative' }}>
               <button style={{
                 position: 'relative', padding: 8, background: 'transparent',
@@ -701,6 +701,7 @@ function Card({ t, children, style, padding = 20 }) {
 }
 
 function KPICard({ t, label, value, change, icon: Icon, accent = 'amber', trend, onClick }) {
+  const isMobile = useIsMobile();
   const accents = {
     amber: { bg: 'linear-gradient(135deg, #fef3c7, #fde68a)', icon: '#92400e' },
     blue: { bg: 'linear-gradient(135deg, #dbeafe, #bfdbfe)', icon: '#1e40af' },
@@ -712,18 +713,18 @@ function KPICard({ t, label, value, change, icon: Icon, accent = 'amber', trend,
   return (
     <button onClick={onClick} style={{
       background: t.surface, border: `1px solid ${t.border}`,
-      borderRadius: 14, padding: 20, textAlign: 'left',
+      borderRadius: 14, padding: isMobile ? 14 : 20, textAlign: 'left',
       cursor: onClick ? 'pointer' : 'default', width: '100%',
       transition: 'all 0.15s', boxShadow: t.cardShadow
     }}
     onMouseEnter={e => { if (onClick) { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(0,0,0,0.08)'; }}}
     onMouseLeave={e => { if (onClick) { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = t.cardShadow; }}}>
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: isMobile ? 8 : 14 }}>
         <div style={{
-          width: 40, height: 40, borderRadius: 10,
+          width: isMobile ? 32 : 40, height: isMobile ? 32 : 40, borderRadius: 10,
           background: a.bg, display: 'flex', alignItems: 'center', justifyContent: 'center'
         }}>
-          <Icon size={18} style={{ color: a.icon }} />
+          <Icon size={isMobile ? 15 : 18} style={{ color: a.icon }} />
         </div>
         {trend !== undefined && (
           <span style={{
@@ -737,7 +738,7 @@ function KPICard({ t, label, value, change, icon: Icon, accent = 'amber', trend,
         )}
       </div>
       <p style={{
-        fontSize: 22, fontWeight: 800, color: t.text, margin: 0, lineHeight: 1.1,
+        fontSize: isMobile ? 18 : 22, fontWeight: 800, color: t.text, margin: 0, lineHeight: 1.1,
         letterSpacing: '-0.02em', wordBreak: 'break-word'
       }}>{value}</p>
       <p style={{ fontSize: 12, color: t.textMuted, margin: '6px 0 0', fontWeight: 500 }}>{label}</p>
@@ -968,6 +969,7 @@ function useConfirm() {
 // DASHBOARD (MEJORADO)
 // ============================================================
 function Dashboard({ t, proyectos, tareas, inventario, citas, alertas, setActiveModule }) {
+  const isMobile = useIsMobile();
   const totalFacturacion = proyectos.reduce((s, p) => s + toNum(p.presupuesto), 0);
   const totalCosteReal = proyectos.reduce((s, p) => s + toNum(p.costeReal), 0);
   const totalAbonado = proyectos.reduce((s, p) => s + toNum(p.abonado), 0);
@@ -1095,7 +1097,7 @@ function Dashboard({ t, proyectos, tareas, inventario, citas, alertas, setActive
       </div>
 
       {/* GRÁFICOS */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr', gap: 14 }}>
         <Card t={t}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
             <div>
@@ -1150,7 +1152,7 @@ function Dashboard({ t, proyectos, tareas, inventario, citas, alertas, setActive
       </div>
 
       {/* PROYECTOS + CITAS */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '2fr 1fr', gap: 14 }}>
         <Card t={t}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, color: t.text }}>Proyectos activos</h3>
@@ -1534,7 +1536,7 @@ function Despiece({ t, proyectos, showNotif }) {
                 {proyectos.map(p => <option key={p.id} value={p.id}>{p.cliente} - {p.tipo}</option>)}
               </select>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
               <NumField t={t} label="Largo (cm)" value={largo} onChange={setLargo} />
               <NumField t={t} label="Ancho (cm)" value={ancho} onChange={setAncho} />
               <NumField t={t} label="Alto (cm)" value={alto} onChange={setAlto} />
