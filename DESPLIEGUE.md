@@ -53,7 +53,7 @@ Te da una URL tipo `https://jf-closets.vercel.app`. Esa es la que abrís en el c
 ### En el celular
 
 1. Abrir la URL de Vercel en Chrome (Android) o Safari (iPhone).
-2. Login: `Jose Ferney` / `JF2422` (cada empleado con su usuario).
+2. Login: `Jose Ferney` / (la contraseña definida por el admin) — cada empleado con su usuario.
 3. **Menú del navegador → "Agregar a pantalla de inicio"** → queda como un ícono de app, abre en pantalla completa.
 
 > Ícono: hoy usa el logo (`public/jf-icon.png`). Para que se vea nítido y cuadrado, reemplazá ese archivo por un PNG cuadrado de 512×512 con el logo centrado.
