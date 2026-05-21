@@ -19,6 +19,7 @@ import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { useChatIA } from './lib/useChatIA';
+import { useIsMobile } from './lib/useIsMobile';
 
 // ============================================================
 // UTILIDADES (compartidas)
@@ -97,6 +98,7 @@ function useLocal(key, def) {
 // MÓDULO: CONTRATOS (con PDF REAL)
 // ============================================================
 export function Contratos({ t, proyectos, showNotif }) {
+  const isMobile = useIsMobile();
   // CONTRATOS migrado a Supabase (con caché offline). El PDF se sigue generando
   // al vuelo desde `datos`; no se guarda el archivo. Ver NOTAS-DEUDA.
   const {
@@ -645,7 +647,7 @@ export function Contratos({ t, proyectos, showNotif }) {
       </div>
 
       {/* KPIs */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', gap: 12 }}>
         {[
           { lab: 'Total contratos', val: contratos.length, sub: `${contratos.filter(c => new Date(c.fecha).getMonth() === new Date().getMonth()).length} este mes`, color: '#1c1917' },
           { lab: 'Valor total contratado', val: fmtCOP(contratos.reduce((s, c) => s + toNum(c.valor.replace(/[^\d]/g, '')), 0)), sub: 'Histórico', color: '#d97706' },
@@ -749,7 +751,7 @@ export function Contratos({ t, proyectos, showNotif }) {
             <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {/* SECCIÓN 1: Cliente */}
               <Section id="cliente" title="1. Datos del cliente" icon={User}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12, marginTop: 8 }}>
                   <Field t={t} label="Nombre completo *" value={form.clienteNombre}
                     onChange={v => setForm(f => ({ ...f, clienteNombre: v }))}
                     placeholder="Ej: PAOLA ANDREA CARRIZOSA MONTOYA" />
@@ -814,7 +816,7 @@ export function Contratos({ t, proyectos, showNotif }) {
 
               {/* SECCIÓN 3: Materiales */}
               <Section id="materiales" title="3. Materiales y acabados" icon={Award}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12, marginTop: 8 }}>
                   <Field t={t} label="Material" value={form.material}
                     onChange={v => setForm(f => ({ ...f, material: v }))} />
                   <Field t={t} label="Espesor" value={form.espesor}
@@ -842,7 +844,7 @@ export function Contratos({ t, proyectos, showNotif }) {
 
                 <div style={{ marginTop: 12 }}>
                   <p style={{ fontSize: 11, color: t.textMuted, margin: '0 0 8px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>Cuotas</p>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
                     {[1, 2].map(n => (
                       <div key={n} style={{
                         background: t.surface, border: `1px solid ${t.border}`,
@@ -865,7 +867,7 @@ export function Contratos({ t, proyectos, showNotif }) {
 
               {/* SECCIÓN 5: Plazo */}
               <Section id="plazo" title="5. Plazo y fecha" icon={Calendar}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12, marginTop: 8 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr 1fr', gap: 12, marginTop: 8 }}>
                   <Field t={t} label="Días hábiles" value={form.plazoDias}
                     onChange={v => setForm(f => ({ ...f, plazoDias: v }))}
                     placeholder="Ej: 20" type="number" />
@@ -1256,6 +1258,7 @@ const SUGERENCIAS = [
 ];
 
 export function AsistenteIA({ t, showNotif }) {
+  const isMobile = useIsMobile();
   const SALUDO = {
     rol: 'asistente',
     texto: '¡Hola José Ferney! 👋\n\nSoy tu asistente personal de ventas y marketing. Trabajo 24/7 para ayudarte a:\n\n🎯 Cerrar más ventas\n💬 Crear guiones de WhatsApp profesionales\n📈 Conseguir más clientes en Pereira\n💡 Ideas de marketing diarias\n📲 Posts para redes sociales\n\n*Haz clic en cualquier acción rápida del panel izquierdo o escríbeme tu pregunta.*',
@@ -1366,7 +1369,7 @@ export function AsistenteIA({ t, showNotif }) {
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 16, height: 'calc(100vh - 130px)', minHeight: 600 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '280px 1fr', gap: 16, height: isMobile ? 'auto' : 'calc(100vh - 130px)', minHeight: isMobile ? 0 : 600 }}>
       {/* PANEL LATERAL */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
         {/* Status card */}
@@ -1394,7 +1397,7 @@ export function AsistenteIA({ t, showNotif }) {
         {/* Acciones rápidas */}
         <div style={{
           background: t.surface, border: `1px solid ${t.border}`,
-          borderRadius: 12, padding: 14, flex: 1, overflowY: 'auto', minHeight: 0
+          borderRadius: 12, padding: 14, flex: isMobile ? 'none' : 1, overflowY: 'auto', minHeight: 0
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 12 }}>
             <Zap size={14} color="#d97706" />
@@ -1449,7 +1452,8 @@ export function AsistenteIA({ t, showNotif }) {
       <div style={{
         background: t.surface, border: `1px solid ${t.border}`,
         borderRadius: 14, display: 'flex', flexDirection: 'column', minHeight: 0,
-        overflow: 'hidden'
+        overflow: 'hidden',
+        height: isMobile ? '72vh' : undefined, order: isMobile ? -1 : 0,
       }}>
         {/* Header chat */}
         <div style={{
@@ -1608,6 +1612,7 @@ export function AsistenteIA({ t, showNotif }) {
 // MÓDULO: CALCULADORA RÁPIDA DE COTIZACIÓN
 // ============================================================
 export function Calculadora({ t, showNotif }) {
+  const isMobile = useIsMobile();
   const [tipo, setTipo] = useState('closet');
   const [largo, setLargo] = useState(200);
   const [alto, setAlto] = useState(232);
@@ -1701,7 +1706,7 @@ Para confirmar precio final agendamos una *visita técnica gratis*.
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 16 }}>
         {/* PARÁMETROS */}
         <div style={{ background: t.surface, border: `1px solid ${t.border}`, borderRadius: 14, padding: 20 }}>
           <h3 style={{ fontSize: 13, fontWeight: 700, color: t.text, margin: '0 0 16px', textTransform: 'uppercase', letterSpacing: 0.5 }}>
